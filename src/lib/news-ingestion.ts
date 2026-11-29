@@ -1,4 +1,6 @@
 import { z } from 'zod'
+import { NEWS_SOURCES, type NewsSourceTier } from '../config/news-sources.ts'
+import { deduplicateArticles as deduplicateFeedArticles, parseRSSFeed as parseFeed } from './news-feed-parser.ts'
 
 export const NewsArticleSchema = z.object({
   id: z.string(),
@@ -12,6 +14,7 @@ export const NewsArticleSchema = z.object({
     name: z.string(),
     domain: z.string(),
   }),
+  tier: z.union([z.literal(1), z.literal(2), z.literal(3)]),
   imageUrl: z.string().url().optional(),
   topics: z.array(z.string()).default([]),
 })
@@ -22,7 +25,8 @@ export interface NewsSourceConfig {
   id: string
   name: string
   domain: string
-  type: 'api' | 'rss'
+  tier: NewsSourceTier
+  type: 'api' | 'rss' | 'manual'
   apiKey?: string
   rssUrl?: string
   apiEndpoint?: string
@@ -30,99 +34,7 @@ export interface NewsSourceConfig {
   transform?: (data: unknown) => NewsArticle[]
 }
 
-export const DEFAULT_SOURCES: NewsSourceConfig[] = [
-  {
-    id: 'financial-times',
-    name: 'Financial Times',
-    domain: 'ft.com',
-    type: 'rss',
-    rssUrl: 'https://www.ft.com/rss/home/uk',
-  },
-  {
-    id: 'reuters-world',
-    name: 'Reuters World News',
-    domain: 'reuters.com',
-    type: 'rss',
-    rssUrl: 'https://feeds.reuters.com/reuters/worldNews',
-  },
-  {
-    id: 'reuters-business',
-    name: 'Reuters Business',
-    domain: 'reuters.com',
-    type: 'rss',
-    rssUrl: 'https://feeds.reuters.com/reuters/businessNews',
-  },
-  {
-    id: 'reuters-technology',
-    name: 'Reuters Technology',
-    domain: 'reuters.com',
-    type: 'rss',
-    rssUrl: 'https://feeds.reuters.com/reuters/technologyNews',
-  },
-  {
-    id: 'guardian-world',
-    name: 'The Guardian World',
-    domain: 'theguardian.com',
-    type: 'rss',
-    rssUrl: 'https://www.theguardian.com/world/rss',
-  },
-  {
-    id: 'guardian-business',
-    name: 'The Guardian Business',
-    domain: 'theguardian.com',
-    type: 'rss',
-    rssUrl: 'https://www.theguardian.com/business/rss',
-  },
-  {
-    id: 'guardian-technology',
-    name: 'The Guardian Technology',
-    domain: 'theguardian.com',
-    type: 'rss',
-    rssUrl: 'https://www.theguardian.com/technology/rss',
-  },
-  {
-    id: 'economist',
-    name: 'The Economist',
-    domain: 'economist.com',
-    type: 'rss',
-    rssUrl: 'https://www.economist.com/finance-and-economics/rss.xml',
-  },
-  {
-    id: 'bloomberg',
-    name: 'Bloomberg',
-    domain: 'bloomberg.com',
-    type: 'rss',
-    rssUrl: 'https://feeds.bloomberg.com/markets/news.rss',
-  },
-  {
-    id: 'wsj',
-    name: 'Wall Street Journal',
-    domain: 'wsj.com',
-    type: 'rss',
-    rssUrl: 'https://feeds.wsj.com/wsj/xml/rss/3_7014.xml',
-  },
-  {
-    id: 'nature',
-    name: 'Nature',
-    domain: 'nature.com',
-    type: 'rss',
-    rssUrl: 'https://www.nature.com/nature.rss',
-  },
-  {
-    id: 'mit-tech-review',
-    name: 'MIT Technology Review',
-    domain: 'technologyreview.com',
-    type: 'rss',
-    rssUrl: 'https://www.technologyreview.com/topnews.rss',
-  },
-  {
-    id: 'arstechnica',
-    name: 'Ars Technica',
-    domain: 'arstechnica.com',
-    type: 'rss',
-    rssUrl: 'https://feeds.arstechnica.com/arstechnica/index',
-  },
-]
+export const DEFAULT_SOURCES: NewsSourceConfig[] = [...NEWS_SOURCES]
 
 async function fetchRSSFeed(url: string): Promise<string> {
   const response = await fetch(url, {
@@ -140,59 +52,12 @@ async function fetchRSSFeed(url: string): Promise<string> {
   return response.text()
 }
 
-function parseRSSFeed(xml: string): NewsArticle[] {
-  const articles: NewsArticle[] = []
-
-  try {
-    const itemRegex = /<item>([\s\S]*?)<\/item>/g
-    let match
-
-    while ((match = itemRegex.exec(xml)) !== null) {
-      const itemXml = match[1]
-
-      const getTag = (tag: string) => {
-        const regex = new RegExp(`<${tag}[^>]*>([\\s\\S]*?)<\/${tag}>`, 'i')
-        const result = regex.exec(itemXml)
-        return result ? result[1].replace(/<!\[CDATA\[([\s\S]*?)\]\]>/g, '$1').trim() : null
-      }
-
-      const title = getTag('title')
-      const link = getTag('link')
-      const description = getTag('description')
-      const pubDate = getTag('pubDate')
-      const author = getTag('author') || getTag('dc:creator')
-      const guid = getTag('guid')
-
-      if (title && link) {
-        articles.push({
-          id: guid || link,
-          title: title.replace(/&[a-z]+;/g, '').trim(),
-          url: link,
-          content: description?.replace(/<[^>]+>/g, '').trim(),
-          summary: description?.replace(/<[^>]+>/g, '').trim(),
-          author: author?.replace(/&[a-z]+;/g, '').trim(),
-          publishedAt: pubDate ? new Date(pubDate).toISOString() : new Date().toISOString(),
-          source: { name: '', domain: '' },
-          topics: [],
-        })
-      }
-    }
-  } catch (error) {
-    console.error('Error parsing RSS feed:', error)
-  }
-
-  return articles
-}
 
 export async function fetchFromSource(config: NewsSourceConfig): Promise<NewsArticle[]> {
   if (config.type === 'rss' && config.rssUrl) {
     try {
       const xml = await fetchRSSFeed(config.rssUrl)
-      const articles = parseRSSFeed(xml)
-      return articles.map(a => ({
-        ...a,
-        source: { name: config.name, domain: config.domain },
-      }))
+      return parseFeed(xml, config)
     } catch (error) {
       console.error(`Error fetching from ${config.name}:`, error)
       return []
@@ -240,30 +105,9 @@ export async function fetchAllSources(sources: NewsSourceConfig[] = DEFAULT_SOUR
     }
   })
 
-  return deduplicateArticles(allArticles)
+  return deduplicateFeedArticles(allArticles)
 }
 
-function deduplicateArticles(articles: NewsArticle[]): NewsArticle[] {
-  const seen = new Set<string>()
-  const unique: NewsArticle[] = []
-
-  for (const article of articles) {
-    const normalizedTitle = article.title
-      .toLowerCase()
-      .replace(/[^a-z0-9\s]/g, '')
-      .replace(/\s+/g, ' ')
-      .trim()
-
-    const key = `${normalizedTitle.substring(0, 80)}`
-
-    if (!seen.has(key)) {
-      seen.add(key)
-      unique.push(article)
-    }
-  }
-
-  return unique
-}
 
 export function classifyTopics(title: string, content: string): string[] {
   const text = `${title} ${content}`.toLowerCase()

@@ -1,24 +1,29 @@
-import { drizzle } from 'drizzle-orm/postgres-js'
+import { drizzle, type PostgresJsDatabase } from 'drizzle-orm/postgres-js'
 import postgres from 'postgres'
 import * as schema from './schema'
 
 let dbClient: ReturnType<typeof postgres> | null = null
-let db: ReturnType<typeof drizzle> | null = null
+let db: PostgresJsDatabase<typeof schema> | null = null
 
-export function getDb() {
-  if (!dbClient) {
+export function getDb(): PostgresJsDatabase<typeof schema> {
+  let client = dbClient
+
+  if (!client) {
     const connectionString = process.env.DATABASE_URL
     if (!connectionString) {
       throw new Error('DATABASE_URL environment variable is not set')
     }
-    dbClient = postgres(connectionString, {
+
+    client = postgres(connectionString, {
       prepare: false,
       max: 10,
       idle_timeout: 20,
       connect_timeout: 10,
     })
-    db = drizzle(dbClient, { schema })
+    dbClient = client
   }
+
+  if (!db) db = drizzle(client, { schema })
   return db
 }
 

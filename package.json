@@ -7,6 +7,7 @@
     "build": "next build",
     "start": "next start",
     "lint": "next lint",
+    "test:news": "node --experimental-strip-types --disable-warning=MODULE_TYPELESS_PACKAGE_JSON --test tests/news-ingestion.test.mjs",
     "verify": "tsc --noEmit && lint && vitest run && DATABASE_URL= next build || exit $?",
     "db:push": "drizzle-kit push",
     "db:studio": "drizzle-kit studio",

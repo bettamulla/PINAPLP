@@ -8,7 +8,7 @@
 ## Deliverables
 
 - `research/sources-core.md` — 6 core sources with endpoints, auth, rate limits, licenses, field maps.
-- `research/sources.json` — 39 verified feeds (31 niche + 8 mainstream), all with url, sourceClass, topic, layer, status=200, parses=true, last_post within 90 days, freq_per_day.
+- `research/sources.json` — 89 verified feeds (79 niche + 10 mainstream), all with url, sourceClass, topic, layer, status=200, parses=true, last_post within 90 days, freq_per_day.
 - `research/baselines.json` — attention percentiles (p10/p50/p90/p99) per sourceClass (preprint, community, blog, press, mainstream), 200+ samples each, computed within class.
 - `research/fixtures/<source>/` — 3+ real saved responses per source (arxiv 3, biorxiv 3, hackernews 4, reddit 5, openalex 3, eurekalert 3).
 - `research/check.mjs` — validator (exit 0).
@@ -67,11 +67,12 @@ Re-sampling notes (updated per DATA_GOAL task):
 
 ## Counts (match sources.json)
 
-- Total feeds: 76 (66 niche + 10 mainstream)
-- Niche: 66 (>=30 required)
+- Total feeds: 89 (79 niche + 10 mainstream)
+- Niche: 79 (>=30 required)
 - Mainstream: 10 (>=10 required)
-- Strange (small, non-arxiv, non-HN): 31 (>=25 required)
-- By class: preprint 2, community 6, blog 23, press 8, mainstream 10
+- Strange (small, non-arxiv, non-HN): 42 (>=25 required)
+- Strange in target topics (materials/chemistry/geology/zoology/engineering/history, no math): 18 (>=15 required)
+- By class: preprint 2, community 7, blog 59, press 11, mainstream 10
 - Baselines: 5 classes (preprint, community, blog, press, mainstream)
 - Fixtures: 6 source dirs, 41 files, all parse
 
@@ -89,7 +90,7 @@ Conclusion: the earlier "certificate failures" were due to Python's outdated CA 
 ## Files
 
 - `research/sources-core.md`
-- `research/sources.json` (39 entries)
+- `research/sources.json` (89 entries)
 - `research/baselines.json`
 - `research/check.mjs`
 - `research/fixtures/{arxiv,biorxiv,hackernews,reddit,openalex,eurekalert}/` (3+ samples each)

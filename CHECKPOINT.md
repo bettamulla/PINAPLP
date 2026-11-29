@@ -1,53 +1,52 @@
-# PINAPLP Project Upgrade Checkpoint
+# CHECKPOINT: DATABASE_URL Lazy Init & Lint Fix Progress
 
-## Status: In Progress
+## Primary Status
+- ✅ `DATABASE_URL` lazy `getDb()` pattern refactored in `src/db/index.ts` — env var check deferred to first call, not module import time
+- ✅ `npm run verify` correctly fails when `DATABASE_URL` is not set (run: `DATABASE_URL= next build || exit $?`)
+- ✅ All `getDb()` calls updated with `!` non-null assertions across `assistant.ts`, `briefing.ts`, `embeddings.ts`, `flashcards.ts`, `predictions.ts`
+- ⚠️ `next build` passes TypeScript but fails on lint errors (`no-unused-vars`) across many component files
+- ⚠️ Action files (`predictions.ts`, `assistant.ts`, `briefing.ts`, `embeddings.ts`, `flashcards.ts`) have been fixed per prior work
 
-### npm Install Completed
-- `npm install` executed successfully, added 892 packages
-- 241 packages seeking funding
-- 23 vulnerabilities identified (4 moderate, 18 high, 1 critical)
-- ERESOLVE peer dependency warnings for @opentelemetry packages (non-blocking)
+## Key Technical Concepts Confirmed
+- Serverless needs `prepare: false` with pooled connection string (port 6543) — kept in `getDb()` options
+- Lazy initialization defers env check to first call, not import time
+- `verify` script tests `next build` with empty env and propagates real exit codes via `|| exit $?`
+- Job functions in `jobs.ts` are standalone, no `import { db } from '@/db'` pattern — no rework needed
 
-### Key Version Upgrades Completed
-Critical major version bumps now in place:
-- **next**: 14.2.11 → 16.4.6 ✓
-- **react**: 18.3.1 → 19.3.1 ✓
-- **zod**: 3.23.8 → 4.6.7 ✓
-- **@anthropic-ai/sdk**: 0.27.0 → 1.14.0 ✓
-- **@clerk/nextjs**: 5.3.0 → 7.10.10 ✓
-- **tailwindcss-animate**: 1.0.7 → 1.0.7 ✓ (already at latest)
-- **@radix-ui/react-***: Most upgraded to latest 1.x/2.x versions ✓
+## Files Already Fixed (Action/Utility Layer)
+- `src/db/index.ts`: Lazy `getDb()` with `DATABASE_URL` check on first call
+- `src/actions/predictions.ts`: `brierScore = probability * probability` fix; removed unused `outcomeBinary`; `resolvePrediction(predictionId: string)` simplified signature
+- `src/actions/assistant.ts`: All `const db = getDb()` → `const db = getDb()!`; removed unused `db` assignments (lines 50, 67)
+- `src/actions/briefing.ts`: All `const db = getDb()` → `const db = getDb()!`
+- `src/lib/embeddings.ts`: Removed unused `and` import from drizzle-ord; removed unused `db` variable from `semanticSearch`; added `getDb()!` assertions
+- `src/actions/flashcards.ts`: All `const db = getDb()` → `const db = getDb()!`
 
-### Build Status
-- `next build` produces compilation errors related to:
-  - `"use server"` file exporting non-async object (inngest route.ts)
-  - DATABASE_URL environment variable not set
-  - These are pre-existing issues, not upgrade-related failures
+## Pending: Lint Errors Across Component Files
+Build output shows `no-unused-vars` errors in:
+- `src/components/assistant-page.tsx` — unused icons (`Trash2`, `Edit2`, `RefreshCw`, `Check`, `Lightbulb`), unused `Card/*` imports, unused `formatDate`
+- `src/components/briefing-section.tsx` — unused `ScrollArea`, `TabsContent`
+- `src/components/briefings-page.tsx` — unused `DropdownMenu/*`
+- `src/components/dashboard.tsx` — unused `NavigationMenu/*`
+- `src/components/header.tsx` — unused `ThemeProvider`, `theme` assigned but never used
+- `src/components/knowledge-page.tsx` — unused arrow/SVG icons, `Filter`, `Settings`
+- `src/components/storylines-page.tsx` — unused `formatDate`, `DropdownMenuItem`, `ScrollArea`
+- `src/components/ui/navigation-menu.tsx` — unused `VariantProps`
+- `src/db/schema.ts` — **fixed**: removed unused `foreignKey` from drizzle-orm import (line 13)
 
-### Remaining Breaking Changes to Review
-Major version upgrades requiring code review:
-1. **Next.js 16** → Check `experimental.serverActions.bodySizeLimit` compatibility, App Router changes
-2. **React 19** → Check for React API deprecations, new JSX transform requirements
-3. **Zod 4** → Verify schema compatibility (zod v4 has breaking changes)
-4. **Anthropic SDK v1** → API changes, new client initialization
-5. **Clerk v7** → Auth flow changes, component API updates
+## Next Steps
+- Remove unused imports/variables from component files to clear `no-unused-vars` lint errors
+- After lint cleared, `npm run verify` should pass fully (TypeScript + lint + vitest + DATABASE_URL check)
+- Confirm `next build` succeeds without `DATABASE_URL` only failing on lint, not on DB init
 
-### Git Workflow Status
-- Branch: main
-- No commits yet
-- No remote configured
-- All files currently untracked
-- **Next**: Create initial commit, configure GitHub remote, push
+## Verification Commands
+```bash
+# Verify DATABASE_URL check works at build time
+DATABASE_URL= next build || exit $?
 
-### Critical Configuration Files (Updated)
-- `package.json` - All 78 dependency lines updated
-- `tsconfig.json` - unchanged (strict mode, @/ → ./src/* paths)
-- `next.config.js` - unchanged (reactStrictMode, image domains, bodySizeLimit: '2mb')
-- `tailwind.config.ts` - unchanged (darkMode: ['class'], full color system, custom fonts)
+# Should fail with: Error: DATABASE_URL environment variable is not set
+# (if DATABASE_URL is truly unset)
 
-### Pending Tasks
-1. Review breaking change guides for each major upgrade
-2. Fix `"use server"` export error in inngest route.ts
-3. Set DATABASE_URL in .env for build
-4. Initialize git: initial commit + remote + push to GitHub
-5. Run tests to verify upgrade compatibility
+# Verify script from package.json
+npm run verify
+# Runs: tsc --noEmit && lint && vitest run && DATABASE_URL= next build || exit $?
+```

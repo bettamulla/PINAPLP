@@ -10,7 +10,6 @@ import {
   jsonb,
   index,
   uniqueIndex,
-  foreignKey,
   pgEnum,
   vector,
 } from 'drizzle-orm/pg-core'
