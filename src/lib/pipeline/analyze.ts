@@ -1,14 +1,14 @@
 import { createHash } from 'crypto'
 import { getDb } from '@/db'
 import { articles, newsSources } from '@/db/schema'
-import { eq } from 'drizzle-orm'
+import { eq, isNull } from 'drizzle-orm'
 import { buildGenrePrompt, genreSchema } from '@/prompts/genre'
 import { buildImpactPrompt, impactSchema } from '@/prompts/impact'
 import { buildScorePrompt, scoreSchema } from '@/prompts/score'
 import { analyzeJson } from '@/lib/llm'
 import { prefilter } from './prefilter'
 import type { AnalysedArticle, Analysis, PipelineArticle } from './types'
-import type { Genre, ImpactType } from '@/prompts/score'
+import type { Genre, ImpactType, ArticleTier } from '@/prompts/score'
 
 const fieldHash = (url: string, field: string): string =>
   createHash('sha256').update(`${url}:${field}`).digest('hex')
@@ -50,16 +50,16 @@ export async function analyseArticle(
     impactType: impactRes.data.impactType as ImpactType,
   }
 
-  await persist(article, analysis)
+  await persistCore(article)
+  await persistAnalysis(article, analysis)
 
   return { analysis, skipped: false }
 }
 
-/** Ensure source + article rows exist, then write analysis fields. */
-async function persist(article: PipelineArticle, analysis: Analysis): Promise<void> {
+/** Ensure source + article rows exist with core fields (ingestion uses this). */
+export async function persistCore(article: PipelineArticle): Promise<void> {
   const db = getDb()
 
-  // Ensure the source row exists (ingestion normally owns this, but be self-contained).
   let source = await db
     .select({ id: newsSources.id })
     .from(newsSources)
@@ -85,14 +85,11 @@ async function persist(article: PipelineArticle, analysis: Analysis): Promise<vo
     .replace(/^-|-$/g, '')
     .slice(0, 200) || 'untitled'
 
-  const contentHash = createHash('sha256').update(article.url).digest('hex')
-
-  // Upsert the article core fields.
   await db
     .insert(articles)
     .values({
       sourceId: source[0].id,
-      externalId: contentHash,
+      externalId: createHash('sha256').update(article.url).digest('hex'),
       title: article.title,
       slug,
       url: article.url,
@@ -104,8 +101,8 @@ async function persist(article: PipelineArticle, analysis: Analysis): Promise<vo
       entities: [],
       keywords: [],
       importanceScore: '0',
-      isProcessed: true,
-      processedAt: new Date(),
+      isProcessed: false,
+      processedAt: null,
     })
     .onConflictDoUpdate({
       target: articles.url,
@@ -114,17 +111,23 @@ async function persist(article: PipelineArticle, analysis: Analysis): Promise<vo
         summary: article.summary,
         content: article.content ?? null,
         publishedAt: new Date(article.publishedAt),
-        isProcessed: true,
-        processedAt: new Date(),
+        isProcessed: false,
+        processedAt: null,
         updatedAt: new Date(),
       },
     })
+}
 
-  // Write the analysis fields.
+/** Write analysis fields to an existing article row. */
+export async function persistAnalysis(
+  article: PipelineArticle,
+  analysis: Analysis
+): Promise<void> {
+  const db = getDb()
   await db
     .update(articles)
     .set({
-      contentHash,
+      contentHash: createHash('sha256').update(article.url).digest('hex'),
       genre: analysis.genre,
       tier: article.tier,
       obscurity: analysis.obscurity,
@@ -154,6 +157,37 @@ export async function runPipeline(
     })
   }
   return out
+}
+
+/** Fetch articles persisted by ingestion but not yet analysed. */
+export async function getUnanalyzedArticles(
+  limit = 50
+): Promise<PipelineArticle[]> {
+  const db = getDb()
+  const rows = await db
+    .select({
+      url: articles.url,
+      title: articles.title,
+      summary: articles.summary,
+      content: articles.content,
+      publishedAt: articles.publishedAt,
+      tier: articles.tier,
+      sourceName: newsSources.name,
+      sourceDomain: newsSources.domain,
+    })
+    .from(articles)
+    .innerJoin(newsSources, eq(articles.sourceId, newsSources.id))
+    .where(isNull(articles.analyzedAt))
+    .limit(limit)
+  return rows.map((r) => ({
+    url: r.url,
+    title: r.title,
+    summary: r.summary,
+    source: { name: r.sourceName, domain: r.sourceDomain },
+    tier: (r.tier ?? 'mainstream') as ArticleTier,
+    publishedAt: r.publishedAt.toISOString(),
+    content: r.content,
+  }))
 }
 
 /**
