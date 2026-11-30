@@ -363,6 +363,7 @@ const seeds = [
   },
 ]
 
+/** @param {string} value */
 function slugify(value) {
   return value
     .normalize('NFKD')
