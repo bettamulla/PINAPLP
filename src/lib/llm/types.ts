@@ -1,4 +1,4 @@
-import type { z } from 'zod'
+import { z } from 'zod'
 
 /** Result of a single provider completion. */
 export interface LLMCompleteResult {
