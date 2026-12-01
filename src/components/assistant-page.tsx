@@ -2,13 +2,13 @@
 
 import * as React from 'react'
 import { formatRelative } from '@/lib/utils'
-import { Plus, Search, Settings } from 'lucide-react'
+import { Plus, Search, Settings, type LucideIcon } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 
-const quickPrompts = [
-  { label: 'New chat', icon: <Plus className="h-4 w-4" /> },
-  { label: 'Search', icon: <Search className="h-4 w-4" /> },
-  { label: 'Settings', icon: <Settings className="h-4 w-4" /> },
+const quickPrompts: Array<{ label: string; icon: LucideIcon; prompt: string }> = [
+  { label: 'New chat', icon: Plus, prompt: 'Start a new conversation.' },
+  { label: 'Search', icon: Search, prompt: 'Search my saved articles and briefings.' },
+  { label: 'Settings', icon: Settings, prompt: 'Open assistant settings.' },
 ]
 
 const mockConversations = [
@@ -50,16 +50,28 @@ const mockConversations = [
   },
 ]
 
-function AssistantPage() {
+export function AssistantPage() {
+  const [draftPrompt, setDraftPrompt] = React.useState('')
+
   return (
     <div>
+      <QuickPrompts onQuickPrompt={setDraftPrompt} />
+      <label className="my-4 block">
+        <span className="mb-2 block text-sm font-medium">Ask SIGNAL</span>
+        <input
+          aria-label="Assistant prompt"
+          className="w-full rounded border bg-background px-3 py-2"
+          value={draftPrompt}
+          onChange={(event) => setDraftPrompt(event.target.value)}
+        />
+      </label>
       {mockConversations.map((conv) => (
         <div key={conv.id} className="border-b pb-4 mb-4">
           <h2 className="text-lg font-medium">{conv.title}</h2>
           <p className="text-sm text-muted-foreground">{formatRelative(conv.updatedAt)}</p>
           <ul>
             {conv.messages.map((msg) => (
-              <li key={msg.createdAt} className="mt-2">
+              <li key={`${msg.role}-${msg.createdAt.toISOString()}`} className="mt-2">
                 <strong>{msg.role}:</strong> {msg.content}
               </li>
             ))}
@@ -74,17 +86,20 @@ function QuickPrompts({ onQuickPrompt }: { onQuickPrompt: (prompt: string) => vo
   return (
     <div className="space-y-2">
       <p className="text-xs text-muted-foreground px-2">Quick actions</p>
-      {quickPrompts.map((qp, i) => (
+      {quickPrompts.map((qp) => {
+        const Icon = qp.icon
+        return (
         <Button
-          key={i}
+          key={qp.label}
           variant="ghost"
           className="w-full justify-start gap-2 h-10 px-3"
           onClick={() => onQuickPrompt(qp.prompt)}
         >
-          <qp.icon className="h-4 w-4" />
+          <Icon className="h-4 w-4" />
           <span className="text-sm truncate">{qp.label}</span>
         </Button>
-      ))}
+        )
+      })}
     </div>
   )
 }
