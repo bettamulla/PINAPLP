@@ -4,6 +4,7 @@ export interface RetryOptions {
   maxRetries?: number
   baseDelayMs?: number
   maxDelayMs?: number
+  requestTimeoutMs?: number
   now?: () => number
   sleep?: (milliseconds: number) => Promise<void>
   onAttempt?: () => Promise<void>
@@ -44,12 +45,18 @@ export async function fetchWithRetry(
   const maxRetries = Math.max(0, Math.floor(options.maxRetries ?? 1))
   const baseDelayMs = Math.max(0, options.baseDelayMs ?? 1000)
   const maxDelayMs = Math.max(0, options.maxDelayMs ?? 30_000)
+  const requestTimeoutMs = Math.max(0, options.requestTimeoutMs ?? 0)
   const now = options.now ?? Date.now
   const sleep = options.sleep ?? defaultSleep
 
   for (let attempt = 0; attempt <= maxRetries; attempt += 1) {
     await options.onAttempt?.()
-    const response = await fetch(url, opts)
+    const response = await fetch(
+      url,
+      requestTimeoutMs > 0
+        ? { ...opts, signal: AbortSignal.timeout(requestTimeoutMs) }
+        : opts,
+    )
     const shouldRetry = response.status === 429 || response.status >= 500
     if (!shouldRetry || attempt === maxRetries) return response
 

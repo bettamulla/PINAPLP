@@ -57,7 +57,11 @@ export class GeminiProvider implements LLMProvider {
           ...(jsonMode ? { responseMimeType: 'application/json' } : {}),
         },
       }),
-    }, { onAttempt: options.onRequest })
+    }, {
+      onAttempt: options.onRequest,
+      maxDelayMs: 1_000,
+      requestTimeoutMs: 10_000,
+    })
 
     if (!response.ok) {
       const responseBody = await response.text().catch(() => '')

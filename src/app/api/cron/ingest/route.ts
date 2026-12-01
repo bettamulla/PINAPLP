@@ -1,16 +1,9 @@
 import { NextResponse } from 'next/server'
 import { fetchAllSources } from '@/lib/news-ingestion'
 import { persistCore } from '@/lib/pipeline/analyze'
+import { isCronAuthorized } from '@/lib/cron-auth'
 
-const CRON_SECRET = process.env.CRON_SECRET
-
-function authorized(request: Request): boolean {
-  if (!CRON_SECRET) return false
-  const header = request.headers.get('authorization')
-  if (!header) return false
-  const token = header.replace(/^Bearer\s*/i, '')
-  return token === CRON_SECRET
-}
+export const maxDuration = 60
 
 /**
  * /api/cron/ingest
@@ -18,8 +11,8 @@ function authorized(request: Request): boolean {
  * Ingests all configured sources, deduplicates by contentHash, and persists
  * core article rows (isProcessed=false) for the analyze step to pick up.
  *
- * Secured with Authorization: Bearer CRON_SECRET. Manually triggerable via
- * GET or POST with the bearer header (or ?cron_secret= for browser testing).
+ * Secured with Authorization: Bearer CRON_SECRET. Manually triggerable via GET
+ * or POST with the bearer header.
  */
 export async function GET(request: Request): Promise<Response> {
   return handle(request)
@@ -30,11 +23,7 @@ export async function POST(request: Request): Promise<Response> {
 }
 
 async function handle(request: Request): Promise<Response> {
-  // Secret check (header preferred; query param fallback for manual browser triggers).
-  const headerOk = authorized(request)
-  const url = new URL(request.url)
-  const queryOk = CRON_SECRET && url.searchParams.get('cron_secret') === CRON_SECRET
-  if (!headerOk && !queryOk) {
+  if (!isCronAuthorized(request)) {
     return NextResponse.json({ error: 'unauthorized' }, { status: 401 })
   }
 

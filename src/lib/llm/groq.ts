@@ -62,7 +62,11 @@ export class GroqProvider implements LLMProvider {
         'Content-Type': 'application/json',
       },
       body: JSON.stringify(body),
-    }, { onAttempt: options.onRequest })
+    }, {
+      onAttempt: options.onRequest,
+      maxDelayMs: 1_000,
+      requestTimeoutMs: 10_000,
+    })
 
     if (!response.ok) {
       const responseBody = await response.text().catch(() => '')

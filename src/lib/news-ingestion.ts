@@ -45,12 +45,15 @@ const BioRxivEntrySchema = z.object({
 
 export const DEFAULT_SOURCES: NewsSourceConfig[] = [...NEWS_SOURCES]
 
+const SOURCE_REQUEST_TIMEOUT_MS = 10_000
+
 async function fetchRSSFeed(url: string): Promise<string> {
   const response = await fetch(url, {
     headers: {
       'User-Agent': 'SIGNAL Intelligence Platform/1.0',
       'Accept': 'application/rss+xml, application/atom+xml, application/xml, text/xml',
     },
+    signal: AbortSignal.timeout(SOURCE_REQUEST_TIMEOUT_MS),
     next: { revalidate: 3600 },
   })
 
@@ -116,6 +119,7 @@ async function fetchBioRxivFeed(config: NewsSourceConfig): Promise<NewsArticle[]
       'User-Agent': 'SIGNAL Intelligence Platform/1.0',
       'Accept': 'application/json',
     },
+    signal: AbortSignal.timeout(SOURCE_REQUEST_TIMEOUT_MS),
     next: { revalidate: 1800 },
   })
 

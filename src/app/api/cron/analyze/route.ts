@@ -3,16 +3,12 @@ import { getDb } from '@/db'
 import { articles } from '@/db/schema'
 import { eq } from 'drizzle-orm'
 import { analyseArticle, getUnanalyzedArticles } from '@/lib/pipeline/analyze'
+import { isCronAuthorized } from '@/lib/cron-auth'
 
-const CRON_SECRET = process.env.CRON_SECRET
+export const maxDuration = 60
 
-function authorized(request: Request): boolean {
-  if (!CRON_SECRET) return false
-  const header = request.headers.get('authorization')
-  if (!header) return false
-  const token = header.replace(/^Bearer\s*/i, '')
-  return token === CRON_SECRET
-}
+const RUN_DEADLINE_MS = 55_000
+const MINIMUM_ARTICLE_WINDOW_MS = 45_000
 
 /**
  * /api/cron/analyze
@@ -35,13 +31,12 @@ export async function POST(request: Request): Promise<Response> {
 }
 
 async function handle(request: Request): Promise<Response> {
-  const headerOk = authorized(request)
-  const url = new URL(request.url)
-  const queryOk = CRON_SECRET && url.searchParams.get('cron_secret') === CRON_SECRET
-  if (!headerOk && !queryOk) {
+  if (!isCronAuthorized(request)) {
     return NextResponse.json({ error: 'unauthorized' }, { status: 401 })
   }
 
+  const url = new URL(request.url)
+  const deadline = Date.now() + RUN_DEADLINE_MS
   const limitParam = url.searchParams.get('limit')
   const limit = limitParam ? Math.min(parseInt(limitParam, 10) || 20, 100) : 20
 
@@ -51,7 +46,14 @@ async function handle(request: Request): Promise<Response> {
     let skipped = 0
     let budgeted = 0
 
-    for (const article of articlesInput) {
+    let deferred = 0
+    for (let index = 0; index < articlesInput.length; index += 1) {
+      const article = articlesInput[index]
+      if (deadline - Date.now() < MINIMUM_ARTICLE_WINDOW_MS) {
+        deferred = articlesInput.length - index
+        break
+      }
+
       try {
         const result = await analyseArticle(article)
         if (result.skipped) {
@@ -67,6 +69,7 @@ async function handle(request: Request): Promise<Response> {
       } catch (err) {
         if (err instanceof Error && err.name === 'LLMBudgetExhaustedError') {
           budgeted++
+          deferred = articlesInput.length - index - 1
           // Stop the batch; remaining stays unanalyzed for next run.
           break
         }
@@ -80,6 +83,7 @@ async function handle(request: Request): Promise<Response> {
       considered: articlesInput.length,
       analysed,
       skipped,
+      deferred,
       budgetExhausted: budgeted > 0,
     })
   } catch (err) {

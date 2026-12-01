@@ -86,6 +86,7 @@ describe('LLM provider configuration and adapters', () => {
 
     expect(result).toEqual({ data: { score: 8 }, tokens: 5 })
     expect(requestBody).toMatchObject({ generationConfig: { responseMimeType: 'application/json' } })
+    expect(fetchMock.mock.calls[0][1]?.signal).toBeInstanceOf(AbortSignal)
   })
 
   it('backs off on 429 and reserves each HTTP attempt before sending it', async () => {
