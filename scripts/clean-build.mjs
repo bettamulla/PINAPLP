@@ -11,6 +11,13 @@ for (const match of envExample.matchAll(/^\s*(?:export\s+)?([A-Za-z_][A-Za-z0-9_
   childEnv[match[1]] = ''
 }
 
+if (process.platform === 'win32') {
+  const nodeOptions = childEnv.NODE_OPTIONS?.trim() ?? ''
+  if (!nodeOptions.split(/\s+/).includes('--use-system-ca')) {
+    childEnv.NODE_OPTIONS = [nodeOptions, '--use-system-ca'].filter(Boolean).join(' ')
+  }
+}
+
 const nextCli = resolve(projectRoot, 'node_modules', 'next', 'dist', 'bin', 'next')
 const child = spawn(process.execPath, [nextCli, 'build'], {
   cwd: projectRoot,
