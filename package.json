@@ -9,7 +9,7 @@
     "lint": "next lint",
     "test:news": "node --experimental-strip-types --disable-warning=MODULE_TYPELESS_PACKAGE_JSON --test tests/news-ingestion.test.mjs",
     "test:briefing": "node --experimental-strip-types --disable-warning=MODULE_TYPELESS_PACKAGE_JSON --test src/lib/queries/briefing.test.mjs",
-    "verify": "tsc --noEmit && npm run lint && npm run test:news && npm run test:briefing && node scripts/clean-build.mjs",
+    "verify": "tsc --noEmit && npm run lint && vitest run && node scripts/clean-build.mjs",
     "db:push": "drizzle-kit push",
     "db:studio": "drizzle-kit studio",
     "db:generate": "drizzle-kit generate",
@@ -78,6 +78,7 @@
     "eslint-plugin-react-hooks": "^4.5.0",
     "postcss": "^8.4.47",
     "tailwindcss": "^3.4.11",
-    "typescript": "^5.6.2"
+    "typescript": "^5.6.2",
+    "vitest": "^2.1.9"
   }
 }
