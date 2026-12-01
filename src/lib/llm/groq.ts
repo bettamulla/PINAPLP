@@ -1,4 +1,5 @@
 import type { LLMCompleteJsonResult, LLMCompleteResult, LLMProvider } from './types'
+import type { ZodType } from 'zod'
 import { fetchWithRetry } from './provider'
 
 const GROQ_BASE = 'https://api.groq.com/openai/v1/chat/completions'
@@ -39,7 +40,7 @@ export class GroqProvider implements LLMProvider {
     return { text, tokens }
   }
 
-  async completeJson<T>(prompt: string, schema: any): Promise<LLMCompleteJsonResult<T>> {
+  async completeJson<T>(prompt: string, schema: ZodType<T>): Promise<LLMCompleteJsonResult<T>> {
     let lastError: unknown = null
     for (let attempt = 0; attempt < 2; attempt++) {
       const res = await fetchWithRetry(GROQ_BASE, {
