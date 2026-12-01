@@ -1,12 +1,11 @@
 'use client'
 
 import * as React from 'react'
-import { formatDate } from '@/lib/utils'
 import {
   User, Bell, Moon, Sun, Monitor, Globe, Palette,
   Clock, BookOpen, Target, Brain, Zap, Shield,
-  Save, Loader2, Check, AlertCircle, Info,
-  ChevronDown, ChevronUp, Key, Database, Wifi,
+  Save, Check, AlertCircle,
+  Key, Database, Wifi,
   Mail, Smartphone, Layers, Tag, Download, FileText,
   RotateCcw
 } from 'lucide-react'
@@ -14,17 +13,14 @@ import { Button } from '@/components/ui/button'
 import { Card, CardContent, CardHeader, CardTitle, CardDescription } from '@/components/ui/card'
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
-import { Textarea } from '@/components/ui/textarea'
 import { Switch } from '@/components/ui/switch'
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select'
 import { Slider } from '@/components/ui/slider'
 import { Tabs, TabsList, TabsTrigger, TabsContent } from '@/components/ui/tabs'
 import { Separator } from '@/components/ui/separator'
 import { Badge } from '@/components/ui/badge'
-import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger, DropdownMenuSeparator } from '@/components/ui/dropdown-menu'
-import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogTrigger, DialogFooter, DialogDescription } from '@/components/ui/dialog'
-import { Tooltip, TooltipProvider, TooltipTrigger, TooltipContent } from '@/components/ui/tooltip'
-import { Avatar, AvatarFallback, AvatarImage } from '@/components/ui/avatar'
+import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogFooter, DialogDescription } from '@/components/ui/dialog'
+import { Avatar, AvatarFallback } from '@/components/ui/avatar'
 import { useToast } from '@/hooks/use-toast'
 
 const topics = [
@@ -44,7 +40,28 @@ const publicationOptions = [
   'Stratechery', 'Benedict Evans', 'Noema', 'Palladium'
 ]
 
-const mockPreferences = {
+type BriefingLength = 'short' | 'medium' | 'long'
+type AnalyticalDepth = 'summary' | 'standard' | 'deep'
+type ThemePreference = 'light' | 'dark' | 'system'
+type LayoutDensity = 'comfortable' | 'compact' | 'dense'
+
+interface SettingsPreferences {
+  preferredTopics: string[]
+  geographicFocus: string[]
+  preferredPublications: string[]
+  briefingTime: string
+  reviewTime: string
+  briefingLength: BriefingLength
+  analyticalDepth: AnalyticalDepth
+  theme: ThemePreference
+  emailNotifications: boolean
+  pushNotifications: boolean
+  layoutDensity: LayoutDensity
+  accentColor: string
+  baseFontSize: number
+}
+
+const mockPreferences: SettingsPreferences = {
   preferredTopics: ['economics', 'technology', 'ai', 'geopolitics'],
   geographicFocus: ['Global', 'US', 'EU', 'China'],
   preferredPublications: ['Financial Times', 'The Economist', 'Reuters'],
@@ -55,7 +72,24 @@ const mockPreferences = {
   theme: 'system',
   emailNotifications: true,
   pushNotifications: true,
+  layoutDensity: 'comfortable',
+  accentColor: '#3b82f6',
+  baseFontSize: 100,
 }
+
+const themeOptions = [
+  { value: 'light', label: 'Light', icon: Sun, desc: 'Clean, high-contrast light mode' },
+  { value: 'dark', label: 'Dark', icon: Moon, desc: 'Easy on the eyes in low light' },
+  { value: 'system', label: 'System', icon: Monitor, desc: 'Matches your OS preference' },
+] as const
+
+const layoutOptions = [
+  { value: 'comfortable', label: 'Comfortable', desc: 'Generous spacing, easier scanning' },
+  { value: 'compact', label: 'Compact', desc: 'More content on screen' },
+  { value: 'dense', label: 'Dense', desc: 'Maximum information density' },
+] as const
+
+const accentColors = ['#3b82f6', '#22c55e', '#f59e0b', '#ef4444', '#8b5cf6', '#ec4899', '#06b6d4', '#84cc16'] as const
 
 export function SettingsPage() {
   const { toast } = useToast()
@@ -173,7 +207,11 @@ function GeneralSettings({ preferences, onChange }: { preferences: typeof mockPr
         <CardContent className="space-y-4">
           <div className="space-y-2">
             <Label>Response Length</Label>
-            <Select value={preferences.briefingLength} onValueChange={v => onChange({ ...preferences, briefingLength: v as any })}>
+            <Select value={preferences.briefingLength} onValueChange={(value) => {
+              if (value === 'short' || value === 'medium' || value === 'long') {
+                onChange({ ...preferences, briefingLength: value })
+              }
+            }}>
               <SelectTrigger><SelectValue /></SelectTrigger>
               <SelectContent>
                 <SelectItem value="short">Concise (2-3 sentences)</SelectItem>
@@ -184,7 +222,11 @@ function GeneralSettings({ preferences, onChange }: { preferences: typeof mockPr
           </div>
           <div className="space-y-2">
             <Label>Analytical Depth</Label>
-            <Select value={preferences.analyticalDepth} onValueChange={v => onChange({ ...preferences, analyticalDepth: v as any })}>
+            <Select value={preferences.analyticalDepth} onValueChange={(value) => {
+              if (value === 'summary' || value === 'standard' || value === 'deep') {
+                onChange({ ...preferences, analyticalDepth: value })
+              }
+            }}>
               <SelectTrigger><SelectValue /></SelectTrigger>
               <SelectContent>
                 <SelectItem value="summary">Summary only</SelectItem>
@@ -419,7 +461,11 @@ function ScheduleSettings({ preferences, onChange }: { preferences: typeof mockP
           </div>
           <div className="space-y-2">
             <Label>Briefing Length</Label>
-            <Select value={preferences.briefingLength} onValueChange={v => onChange({ ...preferences, briefingLength: v as any })}>
+            <Select value={preferences.briefingLength} onValueChange={(value) => {
+              if (value === 'short' || value === 'medium' || value === 'long') {
+                onChange({ ...preferences, briefingLength: value })
+              }
+            }}>
               <SelectTrigger><SelectValue /></SelectTrigger>
               <SelectContent>
                 <SelectItem value="short">Short (~5 min read, 3 stories)</SelectItem>
@@ -597,7 +643,7 @@ function NotificationSettings({ preferences, onChange }: { preferences: typeof m
             </div>
             <Switch checked={preferences.pushNotifications} onCheckedChange={v => onChange({ ...preferences, pushNotifications: v })} />
           </div>
-          <p className="text-sm text-muted-foreground">Click "Enable Push" in the header menu to grant browser permission.</p>
+          <p className="text-sm text-muted-foreground">Click &quot;Enable Push&quot; in the header menu to grant browser permission.</p>
           <Separator />
           <div className="space-y-3">
             {[
@@ -664,13 +710,7 @@ function NotificationSettings({ preferences, onChange }: { preferences: typeof m
   )
 }
 
-function AppearanceSettings({ preferences, onChange }: { preferences: typeof mockPreferences; onChange: (p: typeof mockPreferences) => void }) {
-  const [theme, setTheme] = React.useState(preferences.theme)
-
-  React.useEffect(() => {
-    setTheme(preferences.theme)
-  }, [preferences.theme])
-
+function AppearanceSettings({ preferences, onChange }: { preferences: SettingsPreferences; onChange: (p: SettingsPreferences) => void }) {
   return (
     <div className="space-y-6">
       <Card>
@@ -680,16 +720,12 @@ function AppearanceSettings({ preferences, onChange }: { preferences: typeof moc
         </CardHeader>
         <CardContent>
           <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
-            {[
-              { value: 'light', label: 'Light', icon: Sun, desc: 'Clean, high-contrast light mode' },
-              { value: 'dark', label: 'Dark', icon: Moon, desc: 'Easy on the eyes in low light' },
-              { value: 'system', label: 'System', icon: Monitor, desc: 'Matches your OS preference' },
-            ].map(t => (
+            {themeOptions.map((t) => (
               <button
                 key={t.value}
-                onClick={() => { setTheme(t.value); onChange({ ...preferences, theme: t.value as any }) }}
+                onClick={() => onChange({ ...preferences, theme: t.value })}
                 className={`p-4 rounded-lg border-2 transition-all text-left ${
-                  theme === t.value
+                  preferences.theme === t.value
                     ? 'border-primary bg-primary/5'
                     : 'border-border hover:border-primary/50'
                 }`}
@@ -703,7 +739,7 @@ function AppearanceSettings({ preferences, onChange }: { preferences: typeof moc
                     <p className="text-sm text-muted-foreground">{t.desc}</p>
                   </div>
                 </div>
-                {theme === t.value && (
+                {preferences.theme === t.value && (
                   <Check className="h-5 w-5 text-primary ml-auto" />
                 )}
               </button>
@@ -719,22 +755,19 @@ function AppearanceSettings({ preferences, onChange }: { preferences: typeof moc
         </CardHeader>
         <CardContent>
           <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
-            {[
-              { value: 'comfortable', label: 'Comfortable', desc: 'Generous spacing, easier scanning' },
-              { value: 'compact', label: 'Compact', desc: 'More content on screen' },
-              { value: 'dense', label: 'Dense', desc: 'Maximum information density' },
-            ].map(l => (
+            {layoutOptions.map((layout) => (
               <button
-                key={l.value}
+                key={layout.value}
+                onClick={() => onChange({ ...preferences, layoutDensity: layout.value })}
                 className={`p-4 rounded-lg border-2 transition-all text-left ${
-                  false // TODO: track selected layout
+                  preferences.layoutDensity === layout.value
                     ? 'border-primary bg-primary/5'
                     : 'border-border hover:border-primary/50'
                 }`}
               >
                 <div>
-                  <p className="font-medium">{l.label}</p>
-                  <p className="text-sm text-muted-foreground">{l.desc}</p>
+                  <p className="font-medium">{layout.label}</p>
+                  <p className="text-sm text-muted-foreground">{layout.desc}</p>
                 </div>
               </button>
             ))}
@@ -749,11 +782,14 @@ function AppearanceSettings({ preferences, onChange }: { preferences: typeof moc
         </CardHeader>
         <CardContent>
           <div className="flex flex-wrap gap-3">
-            {['#3b82f6', '#22c55e', '#f59e0b', '#ef4444', '#8b5cf6', '#ec4899', '#06b6d4', '#84cc16'].map(color => (
+            {accentColors.map((color) => (
               <button
                 key={color}
+                aria-label={`Use accent color ${color}`}
+                aria-pressed={preferences.accentColor === color}
+                onClick={() => onChange({ ...preferences, accentColor: color })}
                 className={`w-10 h-10 rounded-full border-2 transition-transform ${
-                  false // TODO: track selected color
+                  preferences.accentColor === color
                     ? 'scale-110 border-white dark:border-gray-900 shadow-lg'
                     : 'hover:scale-105'
                 }`}
@@ -808,8 +844,17 @@ function AppearanceSettings({ preferences, onChange }: { preferences: typeof moc
           <div className="space-y-2">
             <Label>Base Font Size</Label>
             <div className="flex items-center gap-3">
-              <Slider value={[100]} onValueChange={([v]) => {}} min={85} max={125} step={5} className="flex-1" />
-              <span className="font-mono text-lg w-16 text-right">100%</span>
+              <Slider
+                value={[preferences.baseFontSize]}
+                onValueChange={([baseFontSize]) => {
+                  if (baseFontSize !== undefined) onChange({ ...preferences, baseFontSize })
+                }}
+                min={85}
+                max={125}
+                step={5}
+                className="flex-1"
+              />
+              <span className="font-mono text-lg w-16 text-right">{preferences.baseFontSize}%</span>
             </div>
           </div>
         </CardContent>
@@ -1039,7 +1084,7 @@ function AccountSettings({ showDeleteDialog }: { showDeleteDialog: (v: boolean) 
             <div className="flex items-center justify-between p-3 bg-muted/50 rounded-lg">
               <div>
                 <p className="font-medium">AI Training Opt-out</p>
-                <p className="text-sm text-muted-foreground">Don't use my data for model training</p>
+                <p className="text-sm text-muted-foreground">Don&apos;t use my data for model training</p>
               </div>
               <Switch checked={true} onCheckedChange={() => {}} />
             </div>
@@ -1105,7 +1150,7 @@ function DeleteAccountDialog({ onClose }: { onClose: () => void }) {
             </ul>
           </div>
           <div className="space-y-2">
-            <Label>Type "DELETE" to confirm</Label>
+            <Label>Type &quot;DELETE&quot; to confirm</Label>
             <Input
               value={confirmText}
               onChange={(e) => setConfirmText(e.target.value)}
