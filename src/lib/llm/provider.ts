@@ -1,36 +1,80 @@
-import type { LLMProvider } from './types'
+import type { LLMConfig, LLMProvider } from './types'
 
-/** Fetch with one retry on 429/5xx, honoring Retry-After or exponential backoff. */
+export interface RetryOptions {
+  maxRetries?: number
+  baseDelayMs?: number
+  maxDelayMs?: number
+  now?: () => number
+  sleep?: (milliseconds: number) => Promise<void>
+  onAttempt?: () => Promise<void>
+}
+
+function defaultSleep(milliseconds: number): Promise<void> {
+  return new Promise((resolve) => setTimeout(resolve, milliseconds))
+}
+
+function retryDelay(
+  retryAfter: string | null,
+  attempt: number,
+  baseDelayMs: number,
+  maxDelayMs: number,
+  now: () => number,
+): number {
+  if (retryAfter) {
+    const seconds = Number(retryAfter)
+    if (Number.isFinite(seconds) && seconds >= 0) {
+      return Math.min(maxDelayMs, seconds * 1000)
+    }
+
+    const retryAt = Date.parse(retryAfter)
+    if (Number.isFinite(retryAt)) {
+      return Math.min(maxDelayMs, Math.max(0, retryAt - now()))
+    }
+  }
+
+  return Math.min(maxDelayMs, baseDelayMs * 2 ** attempt)
+}
+
+/** Retry rate limits and transient server errors with bounded, testable backoff. */
 export async function fetchWithRetry(
   url: string,
   opts: RequestInit,
-  { maxRetries = 1, baseDelayMs = 1000 }: { maxRetries?: number; baseDelayMs?: number } = {}
+  options: RetryOptions = {},
 ): Promise<Response> {
-  let lastResponse: Response | null = null
-  for (let attempt = 0; attempt <= maxRetries; attempt++) {
-    const res = await fetch(url, opts)
-    lastResponse = res
-    if (res.status !== 429 && res.status < 500) return res
-    const retryAfter = res.headers.get('retry-after')
-    const delayMs = retryAfter ? parseInt(retryAfter, 10) * 1000 : baseDelayMs * 2 ** attempt
-    await new Promise((r) => setTimeout(r, delayMs))
+  const maxRetries = Math.max(0, Math.floor(options.maxRetries ?? 1))
+  const baseDelayMs = Math.max(0, options.baseDelayMs ?? 1000)
+  const maxDelayMs = Math.max(0, options.maxDelayMs ?? 30_000)
+  const now = options.now ?? Date.now
+  const sleep = options.sleep ?? defaultSleep
+
+  for (let attempt = 0; attempt <= maxRetries; attempt += 1) {
+    await options.onAttempt?.()
+    const response = await fetch(url, opts)
+    const shouldRetry = response.status === 429 || response.status >= 500
+    if (!shouldRetry || attempt === maxRetries) return response
+
+    const delay = retryDelay(
+      response.headers.get('retry-after'),
+      attempt,
+      baseDelayMs,
+      maxDelayMs,
+      now,
+    )
+    await sleep(delay)
   }
-  return lastResponse!
+
+  throw new Error('LLM request retry loop completed without a response')
 }
 
-/** Resolve the active provider from env; throws if the needed API key is missing. */
-export async function createLLMProvider(config: {
-  provider: 'groq' | 'gemini'
-  groqApiKey?: string
-  geminiApiKey?: string
-  groqModel: string
-  geminiModel: string
-}): Promise<LLMProvider> {
+/** Resolve the configured free-tier provider and fail clearly for missing keys. */
+export async function createLLMProvider(
+  config: Pick<LLMConfig, 'provider' | 'groqApiKey' | 'geminiApiKey' | 'groqModel' | 'geminiModel'>,
+): Promise<LLMProvider> {
   switch (config.provider) {
     case 'groq': {
       if (!config.groqApiKey) {
         throw new Error(
-          'LLM_PROVIDER is "groq" but GROQ_API_KEY is not set. Set it or switch LLM_PROVIDER.'
+          'LLM_PROVIDER is "groq" but GROQ_API_KEY is not set. Set it or switch LLM_PROVIDER.',
         )
       }
       const groqModule = await import('./groq')
@@ -39,11 +83,15 @@ export async function createLLMProvider(config: {
     case 'gemini': {
       if (!config.geminiApiKey) {
         throw new Error(
-          'LLM_PROVIDER is "gemini" but GEMINI_API_KEY is not set. Set it or switch LLM_PROVIDER.'
+          'LLM_PROVIDER is "gemini" but GEMINI_API_KEY is not set. Set it or switch LLM_PROVIDER.',
         )
       }
       const geminiModule = await import('./gemini')
       return new geminiModule.GeminiProvider(config.geminiApiKey, config.geminiModel)
+    }
+    default: {
+      const unsupportedProvider: never = config.provider
+      throw new Error(`Unsupported LLM provider: ${unsupportedProvider}`)
     }
   }
 }

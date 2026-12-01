@@ -14,14 +14,23 @@ export interface LLMCompleteJsonResult<T> {
   tokens: number
 }
 
+export interface LLMRequestOptions {
+  /** Called immediately before every external HTTP attempt, including retries. */
+  onRequest?: () => Promise<void>
+}
+
 /** Swappable LLM provider interface. One module, one budget counter, one cache. */
 export interface LLMProvider {
   readonly name: string
   readonly model: string
   /** One chat completion, raw text. May throw on 429/5xx (caller retries). */
-  complete(prompt: string): Promise<LLMCompleteResult>
+  complete(prompt: string, options?: LLMRequestOptions): Promise<LLMCompleteResult>
   /** One chat completion returning schema-validated JSON (one retry internally). */
-  completeJson<T>(prompt: string, schema: z.ZodType<T>): Promise<LLMCompleteJsonResult<T>>
+  completeJson<T>(
+    prompt: string,
+    schema: z.ZodType<T>,
+    options?: LLMRequestOptions,
+  ): Promise<LLMCompleteJsonResult<T>>
 }
 
 /** Configuration resolved from environment. */

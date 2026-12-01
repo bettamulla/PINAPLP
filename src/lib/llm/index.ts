@@ -1,9 +1,12 @@
-import { createHash } from 'crypto'
+import { createHash } from 'node:crypto'
 import { z } from 'zod'
 import { getCached, setCached } from './cache'
 import { createLLMProvider } from './provider'
-import { enforceBudget, recordUsage } from './budget'
+import { recordUsage, reserveCall } from './budget'
 import type { LLMConfig, LLMCompleteJsonResult, LLMProvider } from './types'
+
+const ProviderNameSchema = z.enum(['groq', 'gemini'])
+const DailyCallBudgetSchema = z.coerce.number().int().positive()
 
 function hashPrompt(text: string): string {
   return createHash('sha256').update(text).digest('hex')
@@ -12,61 +15,90 @@ function hashPrompt(text: string): string {
 let providerSingleton: LLMProvider | null = null
 let configSingleton: LLMConfig | null = null
 
+export function resolveConfigFromEnv(
+  env: Record<string, string | undefined>,
+): LLMConfig {
+  const providerResult = ProviderNameSchema.safeParse(env.LLM_PROVIDER || 'groq')
+  if (!providerResult.success) {
+    throw new Error('LLM_PROVIDER must be either "groq" or "gemini"')
+  }
+
+  const budgetResult = DailyCallBudgetSchema.safeParse(env.LLM_DAILY_CALL_BUDGET || '100')
+  if (!budgetResult.success) {
+    throw new Error('LLM_DAILY_CALL_BUDGET must be a positive whole number')
+  }
+
+  return {
+    provider: providerResult.data,
+    groqApiKey: env.GROQ_API_KEY || undefined,
+    geminiApiKey: env.GEMINI_API_KEY || undefined,
+    groqModel: env.GROQ_MODEL || 'llama-3.1-8b-instant',
+    geminiModel: env.GEMINI_MODEL || 'gemini-1.5-flash-latest',
+    dailyCallBudget: budgetResult.data,
+  }
+}
+
 export function resolveConfig(): LLMConfig {
   if (configSingleton) return configSingleton
-  const provider = (process.env.LLM_PROVIDER || 'groq') as 'groq' | 'gemini'
-  configSingleton = {
-    provider,
-    groqApiKey: process.env.GROQ_API_KEY,
-    geminiApiKey: process.env.GEMINI_API_KEY,
-    groqModel: process.env.GROQ_MODEL || 'llama-3.1-8b-instant',
-    geminiModel: process.env.GEMINI_MODEL || 'gemini-1.5-flash-latest',
-    dailyCallBudget: Number(process.env.LLM_DAILY_CALL_BUDGET || 100),
-  }
+  configSingleton = resolveConfigFromEnv(process.env)
   return configSingleton
 }
 
 export async function getProvider(): Promise<LLMProvider> {
   if (providerSingleton) return providerSingleton
-  const config = resolveConfig()
-  providerSingleton = await createLLMProvider(config)
+  providerSingleton = await createLLMProvider(resolveConfig())
   return providerSingleton
 }
 
-/**
- * Validated-JSON completion with content-hash caching and daily budget enforcement.
- *
- * - Cache hit: returns immediately, no provider call, no budget consumed.
- * - Cache miss: enforces daily budget, calls the provider (1 retry), validates,
- *   writes to cache, records usage.
- */
+export interface JsonAnalysisDependencies {
+  getCached(hash: string): Promise<string | null>
+  setCached(hash: string, output: string): Promise<void>
+  getProvider(): Promise<LLMProvider>
+  reserveCall(): Promise<void>
+  recordUsage(tokens: number): Promise<void>
+}
+
+export async function analyzeJsonWithDependencies<T>(
+  prompt: string,
+  schema: z.ZodType<T>,
+  { contentHash }: { contentHash?: string },
+  dependencies: JsonAnalysisDependencies,
+): Promise<LLMCompleteJsonResult<T> & { cacheHit: boolean }> {
+  const hash = contentHash ?? hashPrompt(prompt)
+  const cached = await dependencies.getCached(hash)
+  if (cached !== null) {
+    const cachedValue: unknown = JSON.parse(cached)
+    return { data: schema.parse(cachedValue), tokens: 0, cacheHit: true }
+  }
+
+  const provider = await dependencies.getProvider()
+  const result = await provider.completeJson(prompt, schema, {
+    onRequest: dependencies.reserveCall,
+  })
+
+  await dependencies.setCached(hash, JSON.stringify(result.data))
+  await dependencies.recordUsage(result.tokens)
+  return { ...result, cacheHit: false }
+}
+
+/** Validated JSON completion with a content-hash cache and atomic daily cap. */
 export async function analyzeJson<T>(
   prompt: string,
   schema: z.ZodType<T>,
-  { contentHash }: { contentHash?: string }
+  { contentHash }: { contentHash?: string } = {},
 ): Promise<LLMCompleteJsonResult<T> & { cacheHit: boolean }> {
-  const hash = contentHash ?? hashPrompt(prompt)
-
-  // 1. Cache — never re-analyse the same content.
-  const cached = await getCached(hash)
-  if (cached !== null) {
-    const data = schema.parse(JSON.parse(cached))
-    return { data, tokens: 0, cacheHit: true }
-  }
-
-  // 2. Budget — halt gracefully before any provider call.
-  const config = resolveConfig()
-  await enforceBudget(config.provider, config.dailyCallBudget)
-
-  // 3. Provider call (1 retry inside the adapter).
-  const provider = await getProvider()
-  const result = (await provider.completeJson(prompt, schema)) as LLMCompleteJsonResult<T>
-
-  // 4. Cache + usage.
-  await setCached(hash, JSON.stringify(result.data))
-  await recordUsage(config.provider, 1, result.tokens)
-
-  return { ...result, cacheHit: false }
+  return analyzeJsonWithDependencies(prompt, schema, { contentHash }, {
+    getCached,
+    setCached,
+    getProvider,
+    reserveCall: async () => {
+      const config = resolveConfig()
+      await reserveCall(config.provider, config.dailyCallBudget)
+    },
+    recordUsage: async (tokens) => {
+      await recordUsage(resolveConfig().provider, tokens)
+    },
+  })
 }
 
 export type { LLMConfig, LLMProvider }
