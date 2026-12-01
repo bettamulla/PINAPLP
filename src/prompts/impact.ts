@@ -17,7 +17,7 @@ export function buildImpactPrompt(article: { title: string; summary?: string | n
   const roles = PROFILE.roles.join('; ')
   return `Write ONE concrete sentence answering "How this touches me" for this reader profile:
 
-PROFILE: UK-based independent product builder. ${roles}. Priorities: ${PROFILE.priorities.join(
+PROFILE: ${PROFILE.location}-based founder. ${roles}. Priorities: ${PROFILE.priorities.join(
     ', '
   )}. ${PROFILE.guidance}
 
@@ -27,8 +27,8 @@ Story:
 - Summary: ${summary}
 
 Rules:
-- Be concrete and specific to this profile (Hannsfree containment consultancy, Wattleads electrician lead-gen, AI agency, music as Kvvon, self-education, UK policy, financial resilience).
-- Name the mechanism briefly (e.g. "could change how we price electrician lead-gen", "relevant to the AI agency's pricing model").
+- Be concrete and specific to a listed role or priority only when the story supports that connection.
+- Name the mechanism briefly and avoid claiming an effect the story does not establish.
 - If there is NO honest connection, set impactType to "Curiosity" and say so plainly in one sentence ("No clear bearing on my work; flagged as curiosity.").
 - Never flatter the story or the source. No filler like "this is important because".
 - impactType is one of: Money, Opportunity, Risk, Knowledge, Curiosity.

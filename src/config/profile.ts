@@ -2,7 +2,7 @@
 export const PROFILE = {
   location: 'UK',
   roles: [
-    'UK-based independent product builder',
+    'Founder based in the UK',
     'Hannsfree — operational containment consultancy for owner-operated service businesses',
     'Wattleads — UK lead generation for electricians',
     'AI agency (building with LLMs)',

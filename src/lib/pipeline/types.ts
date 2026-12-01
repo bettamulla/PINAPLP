@@ -27,6 +27,10 @@ export interface Analysis {
   impactType: ImpactType
 }
 
+export type ArticleAnalysisResult =
+  | { analysis: Analysis; skipped: false }
+  | { analysis?: never; skipped: true; reason: string }
+
 /** Result of the prefilter heuristic. */
 export interface PrefilterResult {
   pass: boolean

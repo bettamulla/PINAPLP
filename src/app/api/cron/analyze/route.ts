@@ -1,14 +1,8 @@
-import { createHash } from 'crypto'
 import { NextResponse } from 'next/server'
-import { analyzeJson } from '@/lib/llm'
 import { getDb } from '@/db'
 import { articles } from '@/db/schema'
 import { eq } from 'drizzle-orm'
-import { prefilter } from '@/lib/pipeline/prefilter'
-import { buildScorePrompt, scoreSchema } from '@/prompts/score'
-import { buildGenrePrompt, genreSchema } from '@/prompts/genre'
-import { buildImpactPrompt, impactSchema } from '@/prompts/impact'
-import { getUnanalyzedArticles } from '@/lib/pipeline/analyze'
+import { analyseArticle, getUnanalyzedArticles } from '@/lib/pipeline/analyze'
 
 const CRON_SECRET = process.env.CRON_SECRET
 
@@ -58,57 +52,20 @@ async function handle(request: Request): Promise<Response> {
     let budgeted = 0
 
     for (const article of articlesInput) {
-      const filter = prefilter(article)
-      if (!filter.pass) {
-        skipped++
-        // Mark as processed so we don't re-evaluate every cron run.
-        await getDb()
-          .update(articles)
-          .set({ isProcessed: true, updatedAt: new Date() })
-          .where(eq(articles.url, article.url))
-        continue
-      }
-
       try {
-        const prompt = {
-          title: article.title,
-          summary: article.summary,
-          source: article.source.name,
+        const result = await analyseArticle(article)
+        if (result.skipped) {
+          skipped++
+          // Keep skipped stories out of subsequent analysis batches.
+          await getDb()
+            .update(articles)
+            .set({ isProcessed: true, updatedAt: new Date() })
+            .where(eq(articles.url, article.url))
+        } else {
+          analysed++
         }
-
-        const contentHash = (article.contentHash ?? createHash(article.url).digest('hex'))
-
-        const [scoreRes, genreRes, impactRes] = await Promise.all([
-          analyzeJson(buildScorePrompt(prompt), scoreSchema, {
-            contentHash: contentHash + ':score',
-          }),
-          analyzeJson(buildGenrePrompt(prompt), genreSchema, {
-            contentHash: contentHash + ':genre',
-          }),
-          analyzeJson(buildImpactPrompt(prompt), impactSchema, {
-            contentHash: contentHash + ':impact',
-          }),
-        ])
-
-        await getDb()
-          .update(articles)
-          .set({
-            contentHash,
-            genre: genreRes.data.genre,
-            tier: article.tier,
-            obscurity: scoreRes.data.obscurity,
-            insight: scoreRes.data.insight,
-            scoreReason: scoreRes.data.scoreReason,
-            impactLine: impactRes.data.impactLine,
-            impactType: impactRes.data.impactType,
-            analyzedAt: new Date(),
-            isProcessed: true,
-          })
-          .where(eq(articles.url, article.url))
-
-        analysed++
       } catch (err) {
-        if ((err as Error)?.name === 'LLMBudgetExhaustedError') {
+        if (err instanceof Error && err.name === 'LLMBudgetExhaustedError') {
           budgeted++
           // Stop the batch; remaining stays unanalyzed for next run.
           break

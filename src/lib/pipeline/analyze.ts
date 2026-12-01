@@ -1,14 +1,13 @@
 import { createHash } from 'crypto'
 import { getDb } from '@/db'
 import { articles, newsSources } from '@/db/schema'
-import { eq, isNull } from 'drizzle-orm'
+import { and, eq, isNull } from 'drizzle-orm'
 import { buildGenrePrompt, genreSchema } from '@/prompts/genre'
 import { buildImpactPrompt, impactSchema } from '@/prompts/impact'
 import { buildScorePrompt, scoreSchema } from '@/prompts/score'
 import { analyzeJson } from '@/lib/llm'
 import { prefilter } from './prefilter'
-import type { AnalysedArticle, Analysis, PipelineArticle } from './types'
-import type { Genre, ImpactType } from '@/prompts/score'
+import type { AnalysedArticle, Analysis, ArticleAnalysisResult, PipelineArticle } from './types'
 
 const fieldHash = (url: string, field: string): string =>
   createHash('sha256').update(`${url}:${field}`).digest('hex')
@@ -16,10 +15,10 @@ const fieldHash = (url: string, field: string): string =>
 /** Score + genre + impact for a single article via three validated LLM calls. */
 export async function analyseArticle(
   article: PipelineArticle
-): Promise<{ analysis: Analysis; skipped: boolean; reason?: string }> {
+): Promise<ArticleAnalysisResult> {
   const filter = prefilter(article)
   if (!filter.pass) {
-    return { analysis: null as unknown as Analysis, skipped: true, reason: filter.reason }
+    return { skipped: true, reason: filter.reason }
   }
 
   const promptArticle = {
@@ -42,12 +41,12 @@ export async function analyseArticle(
   ])
 
   const analysis: Analysis = {
-    genre: genreRes.data.genre as Genre,
+    genre: genreRes.data.genre,
     obscurity: scoreRes.data.obscurity,
     insight: scoreRes.data.insight,
     scoreReason: scoreRes.data.scoreReason,
     impactLine: impactRes.data.impactLine,
-    impactType: impactRes.data.impactType as ImpactType,
+    impactType: impactRes.data.impactType,
   }
 
   await persistCore(article)
@@ -191,7 +190,7 @@ export async function getUnanalyzedArticles(
     })
     .from(articles)
     .innerJoin(newsSources, eq(articles.sourceId, newsSources.id))
-    .where(isNull(articles.analyzedAt))
+    .where(and(isNull(articles.analyzedAt), eq(articles.isProcessed, false)))
     .limit(limit)
   return rows.map((r) => ({
     url: r.url,

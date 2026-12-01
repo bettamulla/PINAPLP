@@ -1,6 +1,5 @@
-import { test } from 'node:test'
-import assert from 'node:assert'
-import { prefilter } from './prefilter.ts'
+import { expect, test } from 'vitest'
+import { prefilter } from './prefilter'
 import { pickDeepCut } from './deep-cut.ts'
 import type { PipelineArticle, AnalysedArticle } from './types'
 
@@ -15,12 +14,12 @@ const base: PipelineArticle = {
 
 test('prefilter: deep_cut passes generously', () => {
   const r = prefilter({ ...base, tier: 'deep_cut' })
-  assert.strictEqual(r.pass, true)
+  expect(r.pass).toBe(true)
 })
 
 test('prefilter: manual passes', () => {
   const r = prefilter({ ...base, tier: 'manual' })
-  assert.strictEqual(r.pass, true)
+  expect(r.pass).toBe(true)
 })
 
 test('prefilter: mainstream hype headline is rejected', () => {
@@ -30,7 +29,7 @@ test('prefilter: mainstream hype headline is rejected', () => {
     title: 'AI replaces all jobs overnight, company says',
     summary: 'A sweeping headline with no data or benchmark.',
   })
-  assert.strictEqual(r.pass, false)
+  expect(r.pass).toBe(false)
 })
 
 test('prefilter: mainstream with real signal passes', () => {
@@ -40,18 +39,18 @@ test('prefilter: mainstream with real signal passes', () => {
     title: 'Court rules on data disclosure',
     summary: 'A tribunal ruling requires public buyers to disclose evaluation categories.',
   })
-  assert.strictEqual(r.pass, true)
+  expect(r.pass).toBe(true)
 })
 
 test('prefilter: empty summary is penalised', () => {
   const r = prefilter({ ...base, summary: '' })
-  assert.strictEqual(r.pass, false)
+  expect(r.pass).toBe(false)
 })
 
 test('prefilter: very old article less likely to pass', () => {
   const old = new Date(Date.now() - 400 * 24 * 60 * 60 * 1000).toISOString()
   const r = prefilter({ ...base, publishedAt: old, tier: 'mainstream' })
-  assert.strictEqual(r.pass, false)
+  expect(r.pass).toBe(false)
 })
 
 test('pickDeepCut: highest combined score wins', () => {
@@ -61,16 +60,16 @@ test('pickDeepCut: highest combined score wins', () => {
     { ...base, url: 'https://x.com/3', tier: 'mainstream', analysis: { genre: 'Markets', obscurity: 9, insight: 9, scoreReason: 'x', impactLine: 'x', impactType: 'Curiosity' }, analysedAt: new Date().toISOString() },
   ]
   const pick = pickDeepCut(articles)
-  assert.strictEqual(pick?.url, 'https://x.com/2')
+  expect(pick?.url).toBe('https://x.com/2')
 })
 
 test('pickDeepCut: ignores mainstream tier', () => {
   const articles: AnalysedArticle[] = [
     { ...base, url: 'https://x.com/1', tier: 'mainstream', analysis: { genre: 'Markets', obscurity: 9, insight: 9, scoreReason: 'x', impactLine: 'x', impactType: 'Curiosity' }, analysedAt: new Date().toISOString() },
   ]
-  assert.strictEqual(pickDeepCut(articles), null)
+  expect(pickDeepCut(articles)).toBeNull()
 })
 
 test('pickDeepCut: empty array returns null', () => {
-  assert.strictEqual(pickDeepCut([]), null)
+  expect(pickDeepCut([])).toBeNull()
 })

@@ -13,6 +13,7 @@ export default defineConfig({
       'src/db/db.test.ts',
       'src/lib/news-feed-parser.vitest.test.ts',
       'src/lib/llm/llm.test.ts',
+      'src/lib/pipeline/prefilter.test.ts',
     ],
   },
 })
