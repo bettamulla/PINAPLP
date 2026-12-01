@@ -1,10 +1,10 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
-import { NEWS_SOURCES } from '../src/config/news-sources.ts'
+import { NEWS_SOURCES } from '../src/config/sources.ts'
 import { DEFAULT_SOURCES, fetchFromSource, NewsArticleSchema } from '../src/lib/news-ingestion.ts'
 import { deduplicateArticles, parseRSSFeed } from '../src/lib/news-feed-parser.ts'
 
-const source = { id: 'science-wire', name: 'Science Wire', domain: 'science.example', type: 'rss', tier: 2 }
+const source = { id: 'science-wire', name: 'Science Wire', domain: 'science.example', type: 'rss', tier: 'deep_cut' }
 
 const rss = `<?xml version="1.0"?>
 <rss version="2.0" xmlns:dc="http://purl.org/dc/elements/1.1/">
@@ -25,7 +25,7 @@ test('RSS parsing decodes text and keeps source, tier, and publication date', ()
   assert.equal(article.content, 'New & useful evidence.')
   assert.equal(article.author, 'Alex Researcher')
   assert.equal(article.source.name, 'Science Wire')
-  assert.equal(article.tier, 2)
+  assert.equal(article.tier, 'deep_cut')
   assert.equal(article.publishedAt, '2025-11-25T08:30:00.000Z')
 })
 
@@ -77,8 +77,9 @@ test('deduplication catches canonical URL duplicates and near-identical titles',
 })
 
 test('default source registry includes mainstream and deep-cut tiers', () => {
-  assert.ok(NEWS_SOURCES.some((item) => item.tier === 1))
-  assert.ok(NEWS_SOURCES.some((item) => item.tier === 2))
+  assert.ok(NEWS_SOURCES.some((item) => item.tier === 'mainstream'))
+  assert.ok(NEWS_SOURCES.some((item) => item.tier === 'deep_cut'))
+  assert.ok(NEWS_SOURCES.some((item) => item.tier === 'manual'))
   assert.equal(DEFAULT_SOURCES.length, NEWS_SOURCES.length)
 })
 
@@ -88,7 +89,7 @@ test('fetchFromSource wires parser output into validated tiered articles', async
 
   try {
     const [article] = await fetchFromSource({ ...source, rssUrl: 'https://science.example/feed.xml' })
-    assert.equal(article.tier, 2)
+    assert.equal(article.tier, 'deep_cut')
     assert.equal(article.source.domain, source.domain)
     assert.equal(NewsArticleSchema.safeParse(article).success, true)
   } finally {

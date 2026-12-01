@@ -1,6 +1,14 @@
 import { z } from 'zod'
-import { NEWS_SOURCES, type NewsSourceTier } from '../config/news-sources.ts'
-import { deduplicateArticles as deduplicateFeedArticles, parseRSSFeed as parseFeed } from './news-feed-parser.ts'
+import {
+  NEWS_SOURCES,
+  SOURCE_TIERS,
+  type NewsSourceConfig,
+} from '../config/sources.ts'
+import {
+  cleanFeedText,
+  deduplicateArticles as deduplicateFeedArticles,
+  parseRSSFeed as parseFeed,
+} from './news-feed-parser.ts'
 
 export const NewsArticleSchema = z.object({
   id: z.string(),
@@ -13,26 +21,27 @@ export const NewsArticleSchema = z.object({
   source: z.object({
     name: z.string(),
     domain: z.string(),
+    type: z.enum(['api', 'rss', 'manual']).default('rss'),
   }),
-  tier: z.union([z.literal(1), z.literal(2), z.literal(3)]),
+  tier: z.enum(SOURCE_TIERS),
   imageUrl: z.string().url().optional(),
   topics: z.array(z.string()).default([]),
 })
 
 export type NewsArticle = z.infer<typeof NewsArticleSchema>
 
-export interface NewsSourceConfig {
-  id: string
-  name: string
-  domain: string
-  tier: NewsSourceTier
-  type: 'api' | 'rss' | 'manual'
-  apiKey?: string
-  rssUrl?: string
-  apiEndpoint?: string
-  headers?: Record<string, string>
-  transform?: (data: unknown) => NewsArticle[]
-}
+export type { NewsSourceConfig } from '../config/sources.ts'
+
+const BioRxivEnvelopeSchema = z.object({ collection: z.array(z.unknown()) })
+
+const BioRxivEntrySchema = z.object({
+  doi: z.string().trim().min(1),
+  title: z.string().trim().min(1),
+  date: z.string().trim().min(1),
+  abstract: z.string().nullish(),
+  authors: z.string().nullish(),
+  category: z.string().nullish(),
+})
 
 export const DEFAULT_SOURCES: NewsSourceConfig[] = [...NEWS_SOURCES]
 
@@ -40,7 +49,7 @@ async function fetchRSSFeed(url: string): Promise<string> {
   const response = await fetch(url, {
     headers: {
       'User-Agent': 'SIGNAL Intelligence Platform/1.0',
-      'Accept': 'application/rss+xml, application/xml, text/xml',
+      'Accept': 'application/rss+xml, application/atom+xml, application/xml, text/xml',
     },
     next: { revalidate: 3600 },
   })
@@ -52,37 +61,87 @@ async function fetchRSSFeed(url: string): Promise<string> {
   return response.text()
 }
 
+export function buildBioRxivUrl(
+  endpoint: string,
+  now: Date = new Date(),
+  lookbackDays = 3,
+): string {
+  const end = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate()))
+  const start = new Date(end)
+  start.setUTCDate(start.getUTCDate() - Math.max(lookbackDays, 1) + 1)
+  const formatDate = (date: Date) => date.toISOString().slice(0, 10)
+  return `${endpoint}/${formatDate(start)}/${formatDate(end)}/0/json`
+}
+
+export function parseBioRxivResponse(
+  payload: unknown,
+  source: NewsSourceConfig,
+): NewsArticle[] {
+  const envelope = BioRxivEnvelopeSchema.safeParse(payload)
+  if (!envelope.success) {
+    throw new Error('bioRxiv response did not contain a collection')
+  }
+
+  return envelope.data.collection.flatMap((value) => {
+    const result = BioRxivEntrySchema.safeParse(value)
+    if (!result.success) return []
+
+    const entry = result.data
+    const publishedAt = new Date(entry.date)
+    if (!Number.isFinite(publishedAt.getTime())) return []
+
+    const doi = entry.doi.replace(/^https?:\/\/(?:dx\.)?doi\.org\//i, '')
+    const summary = cleanFeedText(entry.abstract ?? null)
+    const article = NewsArticleSchema.safeParse({
+      id: doi,
+      title: cleanFeedText(entry.title) ?? entry.title,
+      url: `https://doi.org/${doi}`,
+      content: summary,
+      summary,
+      author: cleanFeedText(entry.authors ?? null),
+      publishedAt: publishedAt.toISOString(),
+      source: { name: source.name, domain: source.domain, type: 'api' },
+      tier: source.tier,
+      topics: entry.category ? [entry.category] : [],
+    })
+    return article.success ? [article.data] : []
+  })
+}
+
+async function fetchBioRxivFeed(config: NewsSourceConfig): Promise<NewsArticle[]> {
+  if (!config.apiEndpoint) return []
+
+  const response = await fetch(buildBioRxivUrl(config.apiEndpoint), {
+    headers: {
+      'User-Agent': 'SIGNAL Intelligence Platform/1.0',
+      'Accept': 'application/json',
+    },
+    next: { revalidate: 1800 },
+  })
+
+  if (!response.ok) {
+    throw new Error(`bioRxiv API error: ${response.status}`)
+  }
+
+  return parseBioRxivResponse(await response.json(), config)
+}
 
 export async function fetchFromSource(config: NewsSourceConfig): Promise<NewsArticle[]> {
   if (config.type === 'rss' && config.rssUrl) {
     try {
       const xml = await fetchRSSFeed(config.rssUrl)
-      return parseFeed(xml, config)
+      return parseFeed(xml, config).map((article) => NewsArticleSchema.parse(article))
     } catch (error) {
       console.error(`Error fetching from ${config.name}:`, error)
       return []
     }
   }
 
-  if (config.type === 'api' && config.apiEndpoint && config.apiKey) {
+  if (config.type === 'biorxiv') {
     try {
-      const response = await fetch(config.apiEndpoint, {
-        headers: {
-          'Authorization': `Bearer ${config.apiKey}`,
-          'User-Agent': 'SIGNAL Intelligence Platform/1.0',
-          ...config.headers,
-        },
-        next: { revalidate: 1800 },
-      })
-
-      if (!response.ok) {
-        throw new Error(`API error: ${response.status}`)
-      }
-
-      const data = await response.json()
-      return config.transform ? config.transform(data) : []
+      return await fetchBioRxivFeed(config)
     } catch (error) {
-      console.error(`Error fetching from ${config.name} API:`, error)
+      console.error(`Error fetching from ${config.name}:`, error)
       return []
     }
   }
@@ -90,7 +149,7 @@ export async function fetchFromSource(config: NewsSourceConfig): Promise<NewsArt
   return []
 }
 
-export async function fetchAllSources(sources: NewsSourceConfig[] = DEFAULT_SOURCES): Promise<NewsArticle[]> {
+export async function fetchAllSources(sources: readonly NewsSourceConfig[] = DEFAULT_SOURCES): Promise<NewsArticle[]> {
   const results = await Promise.allSettled(
     sources.map(source => fetchFromSource(source))
   )

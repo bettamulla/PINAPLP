@@ -14,6 +14,7 @@ import {
   vector,
 } from 'drizzle-orm/pg-core'
 import { relations } from 'drizzle-orm'
+import type { NewsSourceTier } from '../config/sources'
 
 // Enums
 export const topicEnum = pgEnum('topic', [
@@ -97,6 +98,7 @@ export const newsSources = pgTable(
     logoUrl: varchar('logo_url', { length: 500 }),
     sourceType: sourceTypeEnum('source_type').default('api'),
     rssUrl: varchar('rss_url', { length: 500 }),
+    tier: varchar('tier', { length: 20 }).$type<NewsSourceTier>().notNull().default('mainstream'),
     apiConfig: jsonb('api_config').default({}),
     isActive: boolean('is_active').default(true),
     credibilityScore: decimal('credibility_score', { precision: 3, scale: 2 }).default('0.5'),
@@ -131,7 +133,7 @@ export const articles = pgTable(
     publishedAt: timestamp('published_at', { withTimezone: true }).notNull(),
     topics: topicEnum('topics').array().default([]),
     genre: varchar('genre', { length: 60 }),
-    tier: varchar('tier', { length: 20 }),
+    tier: varchar('tier', { length: 20 }).$type<NewsSourceTier>().notNull().default('mainstream'),
     entities: jsonb('entities').default([]),
     keywords: varchar('keywords', { length: 100 }).array().default([]),
     obscurity: integer('obscurity'),

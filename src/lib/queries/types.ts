@@ -1,3 +1,5 @@
+import type { NewsSourceTier } from '../../config/sources'
+
 export const GENRES = [
   'Geopolitics',
   'Markets',
@@ -13,7 +15,7 @@ export const GENRES = [
 ] as const
 
 export type Genre = (typeof GENRES)[number]
-export type ArticleTier = 'mainstream' | 'deep_cut' | 'manual'
+export type ArticleTier = NewsSourceTier
 export type ImpactType = 'Money' | 'Opportunity' | 'Risk' | 'Knowledge' | 'Curiosity'
 
 /** The interface-facing article contract. Missing source data is represented as null. */

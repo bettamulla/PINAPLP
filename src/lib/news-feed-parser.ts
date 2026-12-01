@@ -1,4 +1,5 @@
-import type { NewsSourceTier } from '../config/news-sources'
+import { decodeNamedCharacterReference } from 'decode-named-character-reference'
+import type { NewsSourceTier } from '../config/sources'
 
 export interface ParsedFeedArticle {
   id: string
@@ -13,33 +14,30 @@ export interface ParsedFeedArticle {
   topics: string[]
 }
 
-type FeedSource = Pick<ParsedFeedArticle, 'tier'> & ParsedFeedArticle['source']
+type FeedSource = Pick<ParsedFeedArticle, 'tier'> & ParsedFeedArticle['source'] & {
+  rssUrl?: string
+}
 
 function decodeXmlEntities(value: string): string {
-  const named: Record<string, string> = {
-    amp: '&',
-    apos: "'",
-    gt: '>',
-    lt: '<',
-    quot: '"',
-  }
-
-  return value.replace(/&(#x[\da-f]+|#\d+|amp|apos|gt|lt|quot);/gi, (entity, token: string) => {
-    if (token[0] !== '#') return named[token.toLowerCase()] ?? entity
+  return value.replace(/&(#x[\da-f]+|#\d+|[a-z][\da-z]+);/gi, (entity, token: string) => {
+    if (token[0] !== '#') {
+      const decoded = decodeNamedCharacterReference(token)
+      return decoded === false ? entity : decoded
+    }
 
     const codePoint = token[1]?.toLowerCase() === 'x'
       ? Number.parseInt(token.slice(2), 16)
       : Number.parseInt(token.slice(1), 10)
 
-    try {
-      return Number.isFinite(codePoint) ? String.fromCodePoint(codePoint) : entity
-    } catch {
-      return entity
-    }
+    const isUnicodeScalar = Number.isInteger(codePoint)
+      && codePoint > 0
+      && codePoint <= 0x10ffff
+      && !(codePoint >= 0xd800 && codePoint <= 0xdfff)
+    return isUnicodeScalar ? String.fromCodePoint(codePoint) : '\uFFFD'
   })
 }
 
-function cleanFeedText(value: string | null): string | undefined {
+export function cleanFeedText(value: string | null): string | undefined {
   if (!value) return undefined
 
   // Decode before stripping markup because some feeds XML-escape their HTML.
@@ -80,9 +78,9 @@ function getAtomLink(entry: string): string | null {
   return selected?.href ?? getElementText(entry, 'link')
 }
 
-function normalizeArticleUrl(value: string): string | null {
+function normalizeArticleUrl(value: string, baseUrl?: string): string | null {
   try {
-    const url = new URL(decodeXmlEntities(value.trim()))
+    const url = new URL(decodeXmlEntities(value.trim()), baseUrl)
     if (url.protocol !== 'http:' && url.protocol !== 'https:') return null
 
     url.hash = ''
@@ -128,7 +126,7 @@ export function parseRSSFeed(xml: string, source: FeedSource): ParsedFeedArticle
   for (const entry of entries) {
     const title = cleanFeedText(getElementText(entry, 'title'))
     const rawLink = isAtom ? getAtomLink(entry) : getElementText(entry, 'link')
-    const url = rawLink ? normalizeArticleUrl(rawLink) : null
+    const url = rawLink ? normalizeArticleUrl(rawLink, source.rssUrl) : null
     const date = parseDate(
       getElementText(entry, 'pubDate')
       ?? getElementText(entry, 'published')
@@ -183,7 +181,8 @@ function titlesAreSimilar(left: string, right: string): boolean {
     if (rightTokens.has(token)) intersection += 1
   })
   const union = leftTokens.size + rightTokens.size - intersection
-  return intersection / union >= 0.82
+  const shorterTitleOverlap = intersection / Math.min(leftTokens.size, rightTokens.size)
+  return intersection / union >= 0.82 || shorterTitleOverlap >= 0.9
 }
 
 export function deduplicateArticles<T extends { title: string; url: string }>(articles: T[]): T[] {

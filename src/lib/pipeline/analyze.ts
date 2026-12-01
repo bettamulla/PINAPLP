@@ -8,7 +8,7 @@ import { buildScorePrompt, scoreSchema } from '@/prompts/score'
 import { analyzeJson } from '@/lib/llm'
 import { prefilter } from './prefilter'
 import type { AnalysedArticle, Analysis, PipelineArticle } from './types'
-import type { Genre, ImpactType, ArticleTier } from '@/prompts/score'
+import type { Genre, ImpactType } from '@/prompts/score'
 
 const fieldHash = (url: string, field: string): string =>
   createHash('sha256').update(`${url}:${field}`).digest('hex')
@@ -61,21 +61,32 @@ export async function persistCore(article: PipelineArticle): Promise<void> {
   const db = getDb()
 
   let source = await db
-    .select({ id: newsSources.id })
+    .select({ id: newsSources.id, tier: newsSources.tier, sourceType: newsSources.sourceType })
     .from(newsSources)
     .where(eq(newsSources.domain, article.source.domain))
     .limit(1)
+  const sourceType = article.source.type ?? 'rss'
   if (!source[0]) {
     const inserted = await db
       .insert(newsSources)
       .values({
         name: article.source.name,
         domain: article.source.domain,
-        sourceType: 'rss',
+        sourceType,
+        tier: article.tier,
         isActive: true,
       })
-      .returning({ id: newsSources.id })
+      .returning({
+        id: newsSources.id,
+        tier: newsSources.tier,
+        sourceType: newsSources.sourceType,
+      })
     source = inserted
+  } else if (source[0].tier !== article.tier || source[0].sourceType !== sourceType) {
+    await db
+      .update(newsSources)
+      .set({ tier: article.tier, sourceType, updatedAt: new Date() })
+      .where(eq(newsSources.id, source[0].id))
   }
 
   const slug = article.title
@@ -97,6 +108,7 @@ export async function persistCore(article: PipelineArticle): Promise<void> {
       summary: article.summary,
       author: null,
       publishedAt: new Date(article.publishedAt),
+      tier: article.tier,
       topics: [],
       entities: [],
       keywords: [],
@@ -111,6 +123,7 @@ export async function persistCore(article: PipelineArticle): Promise<void> {
         summary: article.summary,
         content: article.content ?? null,
         publishedAt: new Date(article.publishedAt),
+        tier: article.tier,
         isProcessed: false,
         processedAt: null,
         updatedAt: new Date(),
@@ -174,6 +187,7 @@ export async function getUnanalyzedArticles(
       tier: articles.tier,
       sourceName: newsSources.name,
       sourceDomain: newsSources.domain,
+      sourceType: newsSources.sourceType,
     })
     .from(articles)
     .innerJoin(newsSources, eq(articles.sourceId, newsSources.id))
@@ -183,8 +197,8 @@ export async function getUnanalyzedArticles(
     url: r.url,
     title: r.title,
     summary: r.summary,
-    source: { name: r.sourceName, domain: r.sourceDomain },
-    tier: (r.tier ?? 'mainstream') as ArticleTier,
+    source: { name: r.sourceName, domain: r.sourceDomain, type: r.sourceType ?? 'rss' },
+    tier: r.tier,
     publishedAt: r.publishedAt.toISOString(),
     content: r.content,
   }))

@@ -5,7 +5,11 @@ export interface PipelineArticle {
   url: string
   title: string
   summary: string | null
-  source: { name: string; domain: string }
+  source: {
+    name: string
+    domain: string
+    type?: 'api' | 'rss' | 'manual'
+  }
   tier: ArticleTier
   publishedAt: string // ISO
   content?: string | null

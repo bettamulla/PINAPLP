@@ -1,4 +1,5 @@
 import { z } from 'zod'
+import { SOURCE_TIERS, type NewsSourceTier } from '../config/sources'
 
 export const GENRES = [
   'Geopolitics',
@@ -26,8 +27,8 @@ export const IMPACT_TYPES = [
 
 export type ImpactType = (typeof IMPACT_TYPES)[number]
 
-export const TIERS = ['mainstream', 'deep_cut', 'manual'] as const
-export type ArticleTier = (typeof TIERS)[number]
+export const TIERS = SOURCE_TIERS
+export type ArticleTier = NewsSourceTier
 
 export interface ScoredArticle {
   title: string

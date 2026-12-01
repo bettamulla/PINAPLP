@@ -45,17 +45,17 @@ async function handle(request: Request): Promise<Response> {
 
     for (const article of articles) {
       try {
-        // Map news-ingestion tier (1|2|3) -> pipeline tier.
-        const tier: 'mainstream' | 'deep_cut' | 'manual' =
-          article.tier === 2 ? 'deep_cut' : article.tier === 3 ? 'manual' : 'mainstream'
-
         await persistCore({
           url: article.url,
           title: article.title,
           summary: article.summary ?? null,
           content: article.content ?? null,
-          source: { name: article.source.name, domain: article.source.domain },
-          tier,
+          source: {
+            name: article.source.name,
+            domain: article.source.domain,
+            type: article.source.type,
+          },
+          tier: article.tier,
           publishedAt: article.publishedAt,
         })
         persisted++
