@@ -1,5 +1,5 @@
 import { z } from 'zod'
-import { GENRES, type Genre } from './score'
+import { GENRES } from './score'
 
 export const genreSchema = z.object({
   genre: z.enum(GENRES),

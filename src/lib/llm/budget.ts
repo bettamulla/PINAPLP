@@ -1,5 +1,5 @@
 import { getDb } from '@/db'
-import { llmCache, llmUsage } from '@/db/schema'
+import { llmUsage } from '@/db/schema'
 import { and, eq } from 'drizzle-orm'
 import { LLMBudgetExhaustedError } from './types'
 

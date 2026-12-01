@@ -1,5 +1,5 @@
 import { z } from 'zod'
-import { IMPACT_TYPES, type ImpactType } from './score'
+import { IMPACT_TYPES } from './score'
 import { PROFILE } from '../config/profile'
 
 export const impactSchema = z.object({

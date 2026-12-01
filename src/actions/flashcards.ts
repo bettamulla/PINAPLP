@@ -234,7 +234,7 @@ export async function getRecentReviews(limit = 20) {
   return reviews
 }
 
-function getOptimalRetention(card: { stability: number; scheduledDays: number }): number {
+export function getOptimalRetention(card: { stability: number; scheduledDays: number }): number {
   const FACTOR = 0.9 ** (1 / -0.5) - 1
   const DECAY = -0.5
   return (1 + FACTOR * card.scheduledDays / card.stability) ** DECAY

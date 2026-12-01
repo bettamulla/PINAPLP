@@ -5,10 +5,7 @@ import type { AnalysedArticle } from './types'
  * tier-3 articles the mainstream is ignoring, with deterministic tie-breaking.
  * Returns null (caller falls back) when nothing qualifies.
  */
-export function pickDeepCut(
-  articles: AnalysedArticle[],
-  now: Date = new Date()
-): AnalysedArticle | null {
+export function pickDeepCut(articles: AnalysedArticle[]): AnalysedArticle | null {
   const eligible = articles.filter(
     (a) => a.tier === 'deep_cut' || a.tier === 'manual'
   )
