@@ -16,7 +16,8 @@ export const GENRES = [
 
 export type Genre = (typeof GENRES)[number]
 export type ArticleTier = NewsSourceTier
-export type ImpactType = 'Money' | 'Opportunity' | 'Risk' | 'Knowledge' | 'Curiosity'
+export const IMPACT_TYPES = ['Money', 'Opportunity', 'Risk', 'Knowledge', 'Curiosity'] as const
+export type ImpactType = (typeof IMPACT_TYPES)[number]
 
 /** The interface-facing article contract. Missing source data is represented as null. */
 export interface ArticleView {

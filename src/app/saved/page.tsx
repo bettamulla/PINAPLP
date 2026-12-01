@@ -3,11 +3,15 @@
 import * as React from 'react'
 import Link from 'next/link'
 import { useRouter, useSearchParams } from 'next/navigation'
-import { getSaved } from '@/lib/queries/briefing'
 import { GENRES, articleKey, type ArticleView, type Genre } from '@/lib/queries/types'
 import { ArticleCard } from '@/components/article-card'
 import { GenreFilterBarSync } from '@/components/genre-filter-bar'
 import { useBookmarks } from '@/components/bookmarks-provider'
+
+interface SavedResponse {
+  articles: ArticleView[]
+  demoMode: boolean
+}
 
 export default function SavedPage() {
   return (
@@ -36,30 +40,43 @@ function SavedPageContent() {
 
   const [articles, setArticles] = React.useState<ArticleView[]>([])
   const [loading, setLoading] = React.useState(true)
+  const [demoMode, setDemoMode] = React.useState(false)
 
   React.useEffect(() => {
     let cancelled = false
     if (savedIds.length === 0) {
       setArticles([])
       setLoading(false)
+      setDemoMode(false)
       return () => {
         cancelled = true
       }
     }
 
     setLoading(true)
-    getSaved({ savedIds })
-      .then((results) => {
+    const params = new URLSearchParams()
+    savedIds.forEach((id) => params.append('id', id))
+    fetch(`/api/saved?${params.toString()}`, { cache: 'no-store' })
+      .then(async (response) => {
+        if (!response.ok) throw new Error('Saved articles request failed')
+        const result: SavedResponse = await response.json()
+        return result
+      })
+      .then((result) => {
         if (!cancelled) {
           setArticles(
-            [...results].sort((a, b) =>
+            [...result.articles].sort((a, b) =>
               (b.publishedAt ?? '').localeCompare(a.publishedAt ?? ''),
             ),
           )
+          setDemoMode(result.demoMode)
         }
       })
       .catch(() => {
-        if (!cancelled) setArticles([])
+        if (!cancelled) {
+          setArticles([])
+          setDemoMode(false)
+        }
       })
       .finally(() => {
         if (!cancelled) setLoading(false)
@@ -75,7 +92,7 @@ function SavedPageContent() {
       articles.filter((article) => {
         if (
           selectedGenres.length > 0 &&
-          !selectedGenres.includes(article.genre as Genre)
+          (article.genre === null || !selectedGenres.includes(article.genre))
         ) {
           return false
         }
@@ -121,6 +138,11 @@ function SavedPageContent() {
             <h1 className="font-serif text-3xl font-bold tracking-tight text-foreground">
               Saved
             </h1>
+            {demoMode && (
+              <span className="mt-2 inline-flex rounded border border-amber-500/40 bg-amber-950/30 px-2 py-0.5 font-mono text-[10px] font-semibold tracking-wider text-amber-300">
+                DEMO
+              </span>
+            )}
             <p className="mt-1 text-sm text-muted-foreground">
               {loading
                 ? 'Loading commonplace book…'

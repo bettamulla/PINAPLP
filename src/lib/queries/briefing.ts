@@ -1,7 +1,9 @@
 import { articles as fixtureArticles } from '../fixtures/articles.mjs'
 import { articleKey, type ArticleView, type Genre, type ArticleTier, type ImpactType } from './types.ts'
 
-const USE_FIXTURES = process.env.USE_FIXTURES !== 'false'
+function isDemoMode(): boolean {
+  return process.env.DEMO_MODE === 'true'
+}
 
 const combinedScore = (a: ArticleView): number =>
   (a.obscurity ?? 0) + (a.insight ?? 0)
@@ -42,11 +44,10 @@ export interface BriefingFilters {
 /**
  * Get the daily briefing for a date.
  *
- * Backed by fixtures until the Drizzle merge; after the merge, only this
- * file needs to change to swap to database queries.
+ * Database-backed by default. Fixtures are available only with DEMO_MODE=true.
  */
 export async function getDailyBriefing(date: string): Promise<BriefingResult> {
-  if (USE_FIXTURES) {
+  if (isDemoMode()) {
     return getDailyBriefingFixtures(date)
   }
   return getDailyBriefingDb(date)
@@ -78,9 +79,8 @@ async function getDailyBriefingFixtures(date: string): Promise<BriefingResult> {
 }
 
 async function getDailyBriefingDb(date: string): Promise<BriefingResult> {
-  void date
-  // Drizzle path — implemented at merge. Throws clearly until then.
-  throw new Error('Drizzle briefing path not yet implemented; set USE_FIXTURES=true')
+  const { getDailyBriefingDb: queryLiveDatabase } = await import('./briefing-db')
+  return queryLiveDatabase(date)
 }
 
 /**
@@ -90,7 +90,7 @@ export async function getByGenre(
   genre: Genre,
   filters?: BriefingFilters
 ): Promise<ArticleView[]> {
-  if (USE_FIXTURES) {
+  if (isDemoMode()) {
     let results = fixtureArticles.filter((a) => a.genre === genre)
     if (filters?.tier) {
       results = results.filter((a) => a.tier === filters.tier)
@@ -107,22 +107,20 @@ async function getByGenreDb(
   genre: Genre,
   filters?: BriefingFilters
 ): Promise<ArticleView[]> {
-  void genre
-  void filters
-  throw new Error('Drizzle genre path not yet implemented; set USE_FIXTURES=true')
+  const { getByGenreDb: queryLiveDatabase } = await import('./briefing-db')
+  return queryLiveDatabase(genre, filters)
 }
 
 /**
- * Get saved/bookmarked articles. Reads saved IDs from the client via the
- * `savedIds` filter. Server-side this returns all articles (saved filtering
- * happens client-side via localStorage until the DB bookmarks table exists).
+ * Get saved/bookmarked articles that match the IDs held by the user's browser.
+ * Demo fixtures and database-backed queries share the same result contract.
  */
 export async function getSaved(filters?: {
   genre?: Genre | null
   tier?: ArticleTier | null
   savedIds?: string[]
 }): Promise<ArticleView[]> {
-  if (USE_FIXTURES) {
+  if (isDemoMode()) {
     let results = fixtureArticles
     if (filters?.savedIds?.length) {
       const savedSet = new Set(filters.savedIds)
@@ -144,8 +142,8 @@ async function getSavedDb(filters?: {
   tier?: ArticleTier | null
   savedIds?: string[]
 }): Promise<ArticleView[]> {
-  void filters
-  throw new Error('Drizzle saved path not yet implemented; set USE_FIXTURES=true')
+  const { getSavedDb: queryLiveDatabase } = await import('./briefing-db')
+  return queryLiveDatabase(filters)
 }
 
 /** Re-export types for consumers. */

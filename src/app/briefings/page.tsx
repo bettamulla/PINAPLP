@@ -3,7 +3,7 @@
 import * as React from 'react'
 import Link from 'next/link'
 import { useRouter } from 'next/navigation'
-import { getDailyBriefing, type BriefingResult } from '@/lib/queries/briefing'
+import type { BriefingResult } from '@/lib/queries/briefing'
 import {
   GENRES,
   articleKey,
@@ -17,14 +17,22 @@ import { GenreFilterBar, type GenreToggle } from '@/components/genre-filter-bar'
 import { useBookmarks } from '@/components/bookmarks-provider'
 import { KeyboardShortcuts } from '@/components/keyboard-shortcuts'
 
-const DEFAULT_DATE = '2026-11-28'
+interface BriefingResponse extends BriefingResult {
+  demoMode: boolean
+}
 
 interface BriefingPageProps {
   searchParams?: { date?: string; genre?: string | string[] }
 }
 
 function validDate(value: string | undefined): string {
-  return value && /^\d{4}-\d{2}-\d{2}$/.test(value) ? value : DEFAULT_DATE
+  if (!value || !/^\d{4}-\d{2}-\d{2}$/.test(value)) {
+    return new Date().toISOString().slice(0, 10)
+  }
+  const parsed = new Date(`${value}T00:00:00.000Z`)
+  return Number.isFinite(parsed.getTime()) && parsed.toISOString().slice(0, 10) === value
+    ? value
+    : new Date().toISOString().slice(0, 10)
 }
 
 function normalizeGenres(value: string | string[] | undefined): Genre[] {
@@ -37,11 +45,17 @@ export default function BriefingPage({ searchParams }: BriefingPageProps) {
   const { toggle } = useBookmarks()
 
   const date = validDate(searchParams?.date)
-  const initialGenres = normalizeGenres(searchParams?.genre)
+  const genreValues = Array.isArray(searchParams?.genre)
+    ? searchParams.genre
+    : searchParams?.genre
+      ? [searchParams.genre]
+      : []
+  const genreParamKey = genreValues.join('\u0000')
+  const initialGenres = normalizeGenres(genreValues)
 
   const [selectedGenres, setSelectedGenres] = React.useState<Genre[]>(initialGenres)
   const [dateInput, setDateInput] = React.useState(date)
-  const [briefing, setBriefing] = React.useState<BriefingResult | null>(null)
+  const [briefing, setBriefing] = React.useState<BriefingResponse | null>(null)
   const [loading, setLoading] = React.useState(true)
   const [error, setError] = React.useState<string | null>(null)
   const [reloadKey, setReloadKey] = React.useState(0)
@@ -50,10 +64,21 @@ export default function BriefingPage({ searchParams }: BriefingPageProps) {
   React.useEffect(() => setDateInput(date), [date])
 
   React.useEffect(() => {
+    const selected = new Set(genreParamKey.split('\u0000'))
+    setSelectedGenres(GENRES.filter((genre) => selected.has(genre)))
+    setFocusedIndex(0)
+  }, [genreParamKey])
+
+  React.useEffect(() => {
     let cancelled = false
     setLoading(true)
     setError(null)
-    getDailyBriefing(date)
+    fetch(`/api/briefings?date=${encodeURIComponent(date)}`, { cache: 'no-store' })
+      .then(async (response) => {
+        if (!response.ok) throw new Error('Briefing request failed')
+        const result: BriefingResponse = await response.json()
+        return result
+      })
       .then((result) => {
         if (!cancelled) setBriefing(result)
       })
@@ -82,7 +107,9 @@ export default function BriefingPage({ searchParams }: BriefingPageProps) {
       deepCut,
       deepCuts,
       mainstream,
-      all: [deepCut, ...deepCuts, ...mainstream].filter(Boolean) as ArticleView[],
+      all: [deepCut, ...deepCuts, ...mainstream].filter(
+        (article): article is ArticleView => article !== null,
+      ),
     }
   }, [briefing, selectedGenres])
 
@@ -186,6 +213,11 @@ export default function BriefingPage({ searchParams }: BriefingPageProps) {
             <h1 className="font-serif text-3xl font-bold tracking-tight text-foreground">
               Daily briefing
             </h1>
+            {briefing?.demoMode && (
+              <span className="mt-2 inline-flex rounded border border-amber-500/40 bg-amber-950/30 px-2 py-0.5 font-mono text-[10px] font-semibold tracking-wider text-amber-300">
+                DEMO
+              </span>
+            )}
             <p className="mt-1 text-sm text-muted-foreground">
               {new Date(date).toLocaleDateString('en-GB', {
                 weekday: 'long',
@@ -279,10 +311,10 @@ function EmptyState({ date }: { date: string }) {
         Try another date, or clear the genre filters.
       </p>
       <Link
-        href={`/briefings?date=${DEFAULT_DATE}`}
+        href="/briefings"
         className="mt-6 inline-block text-sm font-medium text-primary hover:text-primary/80"
       >
-        View {DEFAULT_DATE}
+        View today
       </Link>
     </div>
   )

@@ -1,8 +1,11 @@
 import assert from 'node:assert/strict'
+import process from 'node:process'
 import test from 'node:test'
 import { getByGenre, getDailyBriefing, getSaved } from './briefing.ts'
 import { articleKey } from './types.ts'
 import { articles as fixtureArticles } from '../fixtures/articles.mjs'
+
+process.env.DEMO_MODE = 'true'
 
 const score = (article) => (article.obscurity ?? 0) + (article.insight ?? 0)
 const day = (article) => article.publishedAt?.slice(0, 10)
