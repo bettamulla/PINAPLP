@@ -1,5 +1,6 @@
 import { getDb } from '@/db'
 import { flashcards, reviewHistory, users, articles, briefingStories } from '@/db/schema'
+import { OWNER_USER_ID } from '@/config/owner'
 import { eq, and, lte } from 'drizzle-orm'
 import { generateFlashcards } from '@/lib/ai'
 import { reviewCard, getCardState, createNewCard } from '@/lib/spaced-repetition'

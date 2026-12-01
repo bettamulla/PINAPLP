@@ -2,8 +2,7 @@ import { getDb } from '@/db'
 import { predictions, predictionRevisions, users, storylines, articles } from '@/db/schema'
 import { eq } from 'drizzle-orm'
 import { analyzePrediction } from '@/lib/ai'
-// Hardcoded owner — replace Clerk auth
-const OWNER_USER_ID = 'owner-12345'
+import { OWNER_USER_ID } from '@/config/owner'
 
 export async function createPrediction(data: {
   statement: string

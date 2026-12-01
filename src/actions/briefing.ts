@@ -1,8 +1,7 @@
 import { getDb } from '@/db'
 import { briefings, briefingStories, articles, users, newsSources } from '@/db/schema'
 import { eq, and } from 'drizzle-orm'
-// Hardcoded owner — replace Clerk auth
-const OWNER_USER_ID = 'owner-12345'
+import { OWNER_USER_ID } from '@/config/owner'
 
 export async function createBriefing(data: {
   title: string

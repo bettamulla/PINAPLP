@@ -1,11 +1,9 @@
-// Hardcoded owner — replace Clerk auth
-const OWNER_USER_ID = 'owner-12345'
-
 import { getDb } from '@/db'
 import { conversations, aiMessages } from '@/db/schema'
 import { eq, asc } from 'drizzle-orm'
 import { chatWithAssistant } from '@/lib/ai'
 import { semanticSearch } from '@/lib/embeddings'
+import { OWNER_USER_ID } from '@/config/owner'
 
 export interface RAGResult {
   items: string[]
