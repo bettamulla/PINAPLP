@@ -27,7 +27,7 @@ export async function createLLMProvider(config: {
   geminiModel: string
 }): Promise<LLMProvider> {
   switch (config.provider) {
-    case 'groq':
+    case 'groq': {
       if (!config.groqApiKey) {
         throw new Error(
           'LLM_PROVIDER is "groq" but GROQ_API_KEY is not set. Set it or switch LLM_PROVIDER.'
@@ -35,7 +35,8 @@ export async function createLLMProvider(config: {
       }
       const groqModule = await import('./groq')
       return new groqModule.GroqProvider(config.groqApiKey, config.groqModel)
-    case 'gemini':
+    }
+    case 'gemini': {
       if (!config.geminiApiKey) {
         throw new Error(
           'LLM_PROVIDER is "gemini" but GEMINI_API_KEY is not set. Set it or switch LLM_PROVIDER.'
@@ -43,5 +44,6 @@ export async function createLLMProvider(config: {
       }
       const geminiModule = await import('./gemini')
       return new geminiModule.GeminiProvider(config.geminiApiKey, config.geminiModel)
+    }
   }
 }
