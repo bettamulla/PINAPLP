@@ -1,38 +1,46 @@
 import { getDb } from '@/db'
-import { briefings, briefingStories, articles, users, newsSources } from '@/db/schema'
-import { eq, and } from 'drizzle-orm'
+import { briefings, briefingStories, articles, users } from '@/db/schema'
+import { and, asc, desc, eq } from 'drizzle-orm'
 import { OWNER_USER_ID } from '@/config/owner'
+
+async function getOwnerUser() {
+  const user = await getDb().query.users.findFirst({
+    where: eq(users.clerkId, OWNER_USER_ID),
+  })
+  if (!user) throw new Error('User not found')
+  return user
+}
+
+async function getOwnedBriefing(briefingId: string, userId: string) {
+  const briefing = await getDb().query.briefings.findFirst({
+    where: and(
+      eq(briefings.id, briefingId),
+      eq(briefings.userId, userId),
+    ),
+  })
+  if (!briefing) throw new Error('Briefing not found')
+  return briefing
+}
 
 export async function createBriefing(data: {
   title: string
   description: string
-  newsSourceId: string
   articleIds: string[]
 }) {
-  const db = getDb()!
-  const userId = OWNER_USER_ID
-  if (userId !== OWNER_USER_ID) throw new Error('Unauthorized')
-
-  const user = await db.query.users.findFirst({
-    where: eq(users.clerkId, userId),
-  })
-  if (!user) throw new Error('User not found')
-
-  const newsSource = await db.query.newsSources.findFirst({
-    where: eq(newsSources.id, data.newsSourceId),
-  })
-  if (!newsSource) throw new Error('News source not found')
+  const db = getDb()
+  const user = await getOwnerUser()
 
   // Create the briefing
   const [briefing] = await db.insert(briefings).values({
     title: data.title,
-    description: data.description,
-    newsSourceId: data.newsSourceId,
+    summary: data.description,
+    date: new Date(),
     userId: user.id,
   }).returning()
 
   // Insert the associated articles
-  for (const articleId of data.articleIds) {
+  for (let index = 0; index < data.articleIds.length; index += 1) {
+    const articleId = data.articleIds[index]
     const article = await db.query.articles.findFirst({
       where: eq(articles.id, articleId),
     })
@@ -40,7 +48,7 @@ export async function createBriefing(data: {
       await db.insert(briefingStories).values({
         briefingId: briefing.id,
         articleId,
-        orderIndex: data.articleIds.indexOf(articleId),
+        rank: index + 1,
         whatHappened: article.content || '',
         whyItMatters: article.summary || '',
         whatHappensNext: article.content || '',
@@ -57,17 +65,13 @@ export async function updateBriefingStories(briefingId: string, articleUpdates: 
   whyItMatters: string
   whatHappensNext: string
 }[]) {
-  const db = getDb()!
-  const userId = OWNER_USER_ID
-  if (userId !== OWNER_USER_ID) throw new Error('Unauthorized')
-
-  // Verify ownership by checking the news source
-  const briefing = await db.query.briefings.findFirst({
-    where: eq(briefings.id, briefingId),
-    with: { newsSource: true },
+  const db = getDb()
+  const user = await getOwnerUser()
+  await getOwnedBriefing(briefingId, user.id)
+  const existingStories = await db.query.briefingStories.findMany({
+    where: eq(briefingStories.briefingId, briefingId),
   })
-  if (!briefing) throw new Error('Briefing not found')
-  if (briefing.newsSource.userId !== userId) throw new Error('Forbidden')
+  let nextRank = Math.max(0, ...existingStories.map((story) => story.rank)) + 1
 
   for (const update of articleUpdates) {
     const story = await db.query.briefingStories.findFirst({
@@ -83,13 +87,20 @@ export async function updateBriefingStories(briefingId: string, articleUpdates: 
         whatHappensNext: update.whatHappensNext,
       }).where(eq(briefingStories.id, story.id))
     } else {
+      const article = await db.query.articles.findFirst({
+        where: eq(articles.id, update.articleId),
+      })
+      if (!article) throw new Error('Article not found')
+
       await db.insert(briefingStories).values({
         briefingId,
         articleId: update.articleId,
+        rank: nextRank,
         whatHappened: update.whatHappened,
         whyItMatters: update.whyItMatters,
         whatHappensNext: update.whatHappensNext,
       })
+      nextRank += 1
     }
   }
 
@@ -97,16 +108,9 @@ export async function updateBriefingStories(briefingId: string, articleUpdates: 
 }
 
 export async function deleteBriefingStory(briefingId: string, articleId: string) {
-  const db = getDb()!
-  const userId = OWNER_USER_ID
-  if (userId !== OWNER_USER_ID) throw new Error('Unauthorized')
-
-  const briefing = await db.query.briefings.findFirst({
-    where: eq(briefings.id, briefingId),
-    with: { newsSource: true },
-  })
-  if (!briefing) throw new Error('Briefing not found')
-  if (briefing.newsSource.userId !== userId) throw new Error('Forbidden')
+  const db = getDb()
+  const user = await getOwnerUser()
+  await getOwnedBriefing(briefingId, user.id)
 
   await db.delete(briefingStories).where(and(
     eq(briefingStories.briefingId, briefingId),
@@ -117,17 +121,18 @@ export async function deleteBriefingStory(briefingId: string, articleId: string)
 }
 
 export async function getBriefing(briefingId: string) {
-  const db = getDb()!
-  const userId = OWNER_USER_ID
-  if (userId !== OWNER_USER_ID) throw new Error('Unauthorized')
+  const db = getDb()
+  const user = await getOwnerUser()
 
   const briefing = await db.query.briefings.findFirst({
-    where: eq(briefings.id, briefingId),
+    where: and(
+      eq(briefings.id, briefingId),
+      eq(briefings.userId, user.id),
+    ),
     with: {
-      newsSource: true,
       stories: {
         with: { article: true },
-        orderBy: (s, { asc }) => [asc(s.orderIndex)],
+        orderBy: (story, { asc }) => [asc(story.rank)],
       },
     },
   })
@@ -137,33 +142,32 @@ export async function getBriefing(briefingId: string) {
 }
 
 export async function getUserBriefings() {
-  const db = getDb()!
-  const userId = OWNER_USER_ID
-  if (userId !== OWNER_USER_ID) throw new Error('Unauthorized')
+  const db = getDb()
+  const user = await getOwnerUser()
 
   const briefingsList = await db.query.briefings.findMany({
-    where: eq(briefings.userId, userId),
-    with: {
-      newsSource: true,
-      _count: {
-        select: { stories: true },
-      },
-    },
-    orderBy: (b, { desc }) => [desc(b.createdAt)],
+    where: eq(briefings.userId, user.id),
+    with: { stories: true },
+    orderBy: [desc(briefings.date)],
   })
 
-  return { briefings: briefingsList }
+  return {
+    briefings: briefingsList.map((briefing) => ({
+      ...briefing,
+      storyCount: briefing.stories.length,
+    })),
+  }
 }
 
 export async function getBriefingStories(briefingId: string) {
-  const db = getDb()!
-  const userId = OWNER_USER_ID
-  if (userId !== OWNER_USER_ID) throw new Error('Unauthorized')
+  const db = getDb()
+  const user = await getOwnerUser()
+  await getOwnedBriefing(briefingId, user.id)
 
   const stories = await db.query.briefingStories.findMany({
     where: eq(briefingStories.briefingId, briefingId),
     with: { article: true },
-    orderBy: (s, { asc }) => [asc(s.orderIndex)],
+    orderBy: [asc(briefingStories.rank)],
   })
 
   return { stories }
