@@ -22,6 +22,51 @@ async function getOwnedBriefing(briefingId: string, userId: string) {
   return briefing
 }
 
+export async function generateDailyBriefing() {
+  const db = getDb()
+  const user = await getOwnerUser()
+  const now = new Date()
+  const date = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate()))
+
+  const existingBriefing = await db.query.briefings.findFirst({
+    where: and(
+      eq(briefings.userId, user.id),
+      eq(briefings.date, date),
+    ),
+  })
+  if (existingBriefing) return { briefing: existingBriefing, created: false }
+
+  const selectedArticles = await db.query.articles.findMany({
+    where: eq(articles.isProcessed, true),
+    orderBy: [desc(articles.importanceScore), desc(articles.publishedAt)],
+    limit: 5,
+  })
+  if (selectedArticles.length === 0) {
+    return { briefing: null, created: false, reason: 'No processed articles are available.' }
+  }
+
+  const [briefing] = await db.insert(briefings).values({
+    userId: user.id,
+    date,
+    title: `SIGNAL Daily Briefing — ${date.toISOString().slice(0, 10)}`,
+    summary: `A daily selection of ${selectedArticles.length} processed articles, ranked by importance score.`,
+    isGenerated: true,
+    generatedAt: now,
+  }).returning()
+
+  await db.insert(briefingStories).values(selectedArticles.map((article, index) => ({
+    briefingId: briefing.id,
+    articleId: article.id,
+    rank: index + 1,
+    whatHappened: article.summary || article.excerpt || article.content || article.title,
+    whyItMatters: article.scoreReason || article.impactLine || article.summary || '',
+    whatHappensNext: article.impactLine || '',
+    confidence: article.analyzedAt ? 'Medium' : 'Low',
+  })))
+
+  return { briefing, created: true, storyCount: selectedArticles.length }
+}
+
 export async function createBriefing(data: {
   title: string
   description: string
