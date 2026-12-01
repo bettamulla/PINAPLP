@@ -9,7 +9,7 @@
     "lint": "next lint",
     "test:news": "node --experimental-strip-types --disable-warning=MODULE_TYPELESS_PACKAGE_JSON --test tests/news-ingestion.test.mjs",
     "test:briefing": "node --experimental-strip-types --disable-warning=MODULE_TYPELESS_PACKAGE_JSON --test src/lib/queries/briefing.test.mjs",
-    "verify": "tsc --noEmit && lint && vitest run && DATABASE_URL= next build || exit $?",
+    "verify": "tsc --noEmit && npm run lint && npm run test:news && npm run test:briefing && node scripts/clean-build.mjs",
     "db:push": "drizzle-kit push",
     "db:studio": "drizzle-kit studio",
     "db:generate": "drizzle-kit generate",
