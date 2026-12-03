@@ -12,6 +12,7 @@ interface ArticleCardProps {
   article: ArticleView
   variant?: 'default' | 'compact'
   focused?: boolean
+  suggested?: boolean
   className?: string
 }
 
@@ -19,6 +20,7 @@ export function ArticleCard({
   article,
   variant = 'default',
   focused = false,
+  suggested = false,
   className,
 }: ArticleCardProps) {
   const key = articleKey(article)
@@ -61,6 +63,7 @@ export function ArticleCard({
             {article.genre ?? '—'}
           </Badge>
           <ImpactBadge impactType={article.impactType} />
+          {suggested && <Badge variant="outline" className="border-primary/40 text-[10px] uppercase tracking-wider text-primary">Related</Badge>}
           {showScore && (
             <span className="ml-auto font-mono text-[10px] text-muted-foreground">
               {score}

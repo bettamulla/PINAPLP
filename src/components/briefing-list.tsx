@@ -10,6 +10,7 @@ interface BriefingListProps {
   subtitle: string
   articles: ArticleView[]
   focusedKey?: string
+  suggestedKeys?: Set<string>
   variant?: 'default' | 'compact'
   className?: string
 }
@@ -19,6 +20,7 @@ export function BriefingList({
   subtitle,
   articles,
   focusedKey,
+  suggestedKeys,
   variant = 'default',
   className,
 }: BriefingListProps) {
@@ -39,6 +41,7 @@ export function BriefingList({
             article={article}
             variant={variant}
             focused={focusedKey === articleKey(article)}
+            suggested={suggestedKeys?.has(articleKey(article))}
           />
         ))}
       </div>

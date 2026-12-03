@@ -10,12 +10,14 @@ import { articleKey, type ArticleView } from '@/lib/queries/types'
 interface MainstreamLayerProps {
   articles: ArticleView[]
   focusedKey?: string
+  suggestedKeys?: Set<string>
   className?: string
 }
 
 export function MainstreamLayer({
   articles,
   focusedKey,
+  suggestedKeys,
   className,
 }: MainstreamLayerProps) {
   const [expanded, setExpanded] = React.useState(false)
@@ -72,6 +74,7 @@ export function MainstreamLayer({
                 article={article}
                 variant="compact"
                 focused={focusedKey === articleKey(article)}
+                suggested={suggestedKeys?.has(articleKey(article))}
               />
             ))}
           </div>

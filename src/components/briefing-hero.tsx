@@ -12,9 +12,10 @@ import { articleKey, type ArticleView } from '@/lib/queries/types'
 interface BriefingHeroProps {
   article: ArticleView | null
   focused?: boolean
+  suggested?: boolean
 }
 
-export function BriefingHero({ article, focused = false }: BriefingHeroProps) {
+export function BriefingHero({ article, focused = false, suggested = false }: BriefingHeroProps) {
   if (!article) return null
 
   const key = articleKey(article)
@@ -81,6 +82,7 @@ export function BriefingHero({ article, focused = false }: BriefingHeroProps) {
               {article.genre ?? '—'}
             </Badge>
             <ImpactBadge impactType={article.impactType} />
+            {suggested && <Badge variant="outline" className="border-primary/40 text-[10px] uppercase tracking-wider text-primary">Related</Badge>}
           </div>
 
           <blockquote className="border-l-2 border-primary pl-4 text-lg italic leading-relaxed text-foreground">

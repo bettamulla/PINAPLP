@@ -15,15 +15,17 @@ import { BriefingList } from '@/components/briefing-list'
 import { MainstreamLayer } from '@/components/mainstream-layer'
 import { GenreFilterBar, type GenreToggle } from '@/components/genre-filter-bar'
 import { useBookmarks } from '@/components/bookmarks-provider'
+import { useSavedBriefings } from '@/components/saved-briefings-provider'
 import { KeyboardShortcuts } from '@/components/keyboard-shortcuts'
 
-const DEFAULT_DATE = '2026-11-28'
+const DEFAULT_DATE = 'all'
 
 interface BriefingPageProps {
-  searchParams?: { date?: string; genre?: string | string[] }
+  searchParams?: { date?: string; genre?: string | string[]; saved?: string }
 }
 
 function validDate(value: string | undefined): string {
+  if (value === 'all') return 'all'
   return value && /^\d{4}-\d{2}-\d{2}$/.test(value) ? value : DEFAULT_DATE
 }
 
@@ -32,11 +34,28 @@ function normalizeGenres(value: string | string[] | undefined): Genre[] {
   return GENRES.filter((genre) => raw.includes(genre))
 }
 
+function similarityScore(article: ArticleView, savedKeys: Set<string>, allArticles: ArticleView[]): number {
+  if (savedKeys.size === 0) return 0
+  let score = 0
+  const titleWords = new Set((article.title || '').toLowerCase().split(/[^a-z0-9]+/).filter((w) => w.length > 3))
+  for (const other of allArticles) {
+    if (!savedKeys.has(articleKey(other))) continue
+    if (other.genre && article.genre === other.genre) score += 2
+    if (other.tier && article.tier === other.tier) score += 0.5
+    const otherWords = (other.title || '').toLowerCase().split(/[^a-z0-9]+/).filter((w) => w.length > 3)
+    for (const w of otherWords) if (titleWords.has(w)) score += 1
+  }
+  return score
+}
+
 export default function BriefingPage({ searchParams }: BriefingPageProps) {
   const router = useRouter()
-  const { toggle } = useBookmarks()
+  const { toggle, saved } = useBookmarks()
+  const { savedBriefings, saveBriefing } = useSavedBriefings()
 
-  const date = validDate(searchParams?.date)
+  const savedBriefingId = typeof searchParams?.saved === 'string' ? searchParams.saved : ''
+  const savedBriefing = savedBriefings.find((b) => b.id === savedBriefingId)
+  const date = validDate(savedBriefing ? savedBriefing.date : searchParams?.date)
   const genreValues = Array.isArray(searchParams?.genre)
     ? searchParams.genre
     : searchParams?.genre
@@ -82,23 +101,41 @@ export default function BriefingPage({ searchParams }: BriefingPageProps) {
 
   const visible = React.useMemo(() => {
     if (!briefing) {
-      return { deepCut: null, deepCuts: [], mainstream: [], all: [] as ArticleView[] }
+      return { deepCut: null, deepCuts: [], mainstream: [], all: [] as ArticleView[], suggested: new Set<string>() }
     }
+    const inSavedBriefing = (article: ArticleView) =>
+      !savedBriefing || savedBriefing.articleKeys.includes(articleKey(article))
     const matches = (article: ArticleView) =>
-      selectedGenres.length === 0 ||
-      (article.genre !== null && selectedGenres.includes(article.genre))
+      inSavedBriefing(article) &&
+      (selectedGenres.length === 0 || (article.genre !== null && selectedGenres.includes(article.genre)))
+
     const deepCut = briefing.deepCut && matches(briefing.deepCut) ? briefing.deepCut : null
-    const deepCuts = briefing.deepCuts.filter(matches)
-    const mainstream = briefing.mainstream.filter(matches)
+    let deepCuts = briefing.deepCuts.filter(matches)
+    let mainstream = briefing.mainstream.filter(matches)
+    const allBase = [deepCut, ...deepCuts, ...mainstream].filter((a): a is ArticleView => a !== null)
+
+    const scored = allBase.map((a) => ({ a, s: similarityScore(a, saved, allBase) }))
+    scored.sort((x, y) => y.s - x.s)
+    const suggested = new Set(scored.filter((x) => x.s > 0).map((x) => articleKey(x.a)))
+    const ordered = scored.map((x) => x.a)
+
+    // keep hero as top overall deep cut; suggested rise to top of lists
+    const orderIndex = new Map(ordered.map((a, i) => [articleKey(a), i]))
+    const bySuggest = (a: ArticleView, b: ArticleView) => (orderIndex.get(articleKey(a)) ?? 0) - (orderIndex.get(articleKey(b)) ?? 0)
+    deepCuts = deepCuts.sort(bySuggest)
+    mainstream = mainstream.sort(bySuggest)
+    if (deepCut && suggested.has(articleKey(deepCut))) {
+      // keep hero
+    }
+
     return {
       deepCut,
       deepCuts,
       mainstream,
-      all: [deepCut, ...deepCuts, ...mainstream].filter(
-        (article): article is ArticleView => article !== null,
-      ),
+      all: ordered,
+      suggested,
     }
-  }, [briefing, selectedGenres])
+  }, [briefing, selectedGenres, saved, savedBriefing])
 
   const currentIndex = Math.min(focusedIndex, Math.max(visible.all.length - 1, 0))
   const focusedKey = visible.all[currentIndex]
@@ -167,6 +204,15 @@ export default function BriefingPage({ searchParams }: BriefingPageProps) {
     [selectedGenres, updateUrl],
   )
 
+  const onSaveBriefing = () => {
+    if (!briefing) return
+    saveBriefing({
+      date,
+      label: date === 'all' ? 'All fixtures briefing' : `Briefing ${date}`,
+      articleKeys: visible.all.map(articleKey),
+    })
+  }
+
   if (loading) return <BriefingsSkeleton />
   if (error) {
     return (
@@ -190,44 +236,33 @@ export default function BriefingPage({ searchParams }: BriefingPageProps) {
               >
                 SIGNAL
               </Link>
-              <Link
-                href="/saved"
-                className="text-xs text-muted-foreground transition-colors hover:text-foreground"
-              >
-                Saved
-              </Link>
+              <Link href="/saved" className="text-xs text-muted-foreground transition-colors hover:text-foreground">Saved</Link>
+              <Link href="/saved-briefings" className="text-xs text-muted-foreground transition-colors hover:text-foreground">Saved briefings</Link>
             </div>
             <h1 className="font-serif text-3xl font-bold tracking-tight text-foreground">
-              Daily briefing
+              {savedBriefing ? savedBriefing.label : 'Daily briefing'}
             </h1>
             <p className="mt-1 text-sm text-muted-foreground">
-              {new Date(date).toLocaleDateString('en-GB', {
-                weekday: 'long',
-                day: 'numeric',
-                month: 'long',
-                year: 'numeric',
-              })}
+              {date === 'all' ? 'All fixtures · older + recent' : new Date(date).toLocaleDateString('en-GB', { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' })}
+              {visible.suggested.size > 0 ? ` · ${visible.suggested.size} suggested based on your saves` : ''}
             </p>
           </div>
-          <label className="flex items-center gap-2 text-xs text-muted-foreground">
-            Date
-            <input
-              type="date"
-              value={dateInput}
-              onChange={(event) => onDateChange(event.target.value)}
-              className="rounded-md border border-input bg-background px-2 py-1.5 text-xs text-foreground"
-            />
-          </label>
+          <div className="flex items-center gap-2">
+            <label className="flex items-center gap-2 text-xs text-muted-foreground">
+              Date
+              <input
+                type="date"
+                value={dateInput === 'all' ? '' : dateInput}
+                onChange={(event) => onDateChange(event.target.value)}
+                className="rounded-md border border-input bg-background px-2 py-1.5 text-xs text-foreground"
+              />
+            </label>
+            <button type="button" onClick={onSaveBriefing} className="rounded-md border border-input px-3 py-1.5 text-xs text-foreground hover:bg-accent">Save briefing</button>
+          </div>
         </div>
 
-        <GenreFilterBar
-          selected={selectedGenres}
-          onToggle={onToggleGenre}
-          className="max-w-full"
-        />
-        <p className="hidden text-[11px] text-muted-foreground sm:block">
-          j / k navigate · b save · g then b open Saved
-        </p>
+        <GenreFilterBar selected={selectedGenres} onToggle={onToggleGenre} className="max-w-full" />
+        <p className="hidden text-[11px] text-muted-foreground sm:block">j / k navigate · b save article · g then b open Saved · related/saved-like stories are pushed to top</p>
       </header>
 
       <KeyboardShortcuts onNavigate={onNavigate} onBookmark={onBookmark} />
@@ -238,18 +273,20 @@ export default function BriefingPage({ searchParams }: BriefingPageProps) {
         <FilterEmptyState onClear={() => onToggleGenre('__all__')} />
       ) : (
         <>
-          <BriefingHero article={visible.deepCut} focused={focusedKey === (visible.deepCut ? articleKey(visible.deepCut) : '')} />
+          <BriefingHero article={visible.deepCut} focused={focusedKey === (visible.deepCut ? articleKey(visible.deepCut) : '')} suggested={visible.deepCut ? visible.suggested.has(articleKey(visible.deepCut)) : false} />
 
           <BriefingList
             title="Deep cuts"
-            subtitle="Ranked by combined obscurity + insight"
+            subtitle="Ranked by combined obscurity + insight · related-to-saved pushed up"
             articles={visible.deepCuts}
             focusedKey={focusedKey}
+            suggestedKeys={visible.suggested}
           />
 
           <MainstreamLayer
             articles={visible.mainstream}
             focusedKey={focusedKey}
+            suggestedKeys={visible.suggested}
           />
 
           <p className="mt-10 text-xs text-muted-foreground">

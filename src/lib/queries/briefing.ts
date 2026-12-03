@@ -44,16 +44,16 @@ export async function getDailyBriefing(date: string): Promise<BriefingResult> {
 }
 
 async function getDailyBriefingFixtures(date: string): Promise<BriefingResult> {
-  const day = filterByDate(fixtureArticles, date)
-  if (day.length === 0) {
+  const pool = date === 'all' ? fixtureArticles : filterByDate(fixtureArticles, date)
+  if (pool.length === 0) {
     return { date, deepCut: null, deepCuts: [], mainstream: [], total: 0 }
   }
 
-  const deepCuts = day
+  const deepCuts = pool
     .filter((a) => a.tier === 'deep_cut' || a.tier === 'manual')
     .sort(sortByScore)
 
-  const mainstream = day
+  const mainstream = pool
     .filter((a) => a.tier === 'mainstream')
     .sort(sortByScore)
 
@@ -64,7 +64,7 @@ async function getDailyBriefingFixtures(date: string): Promise<BriefingResult> {
     deepCut,
     deepCuts: deepCut ? deepCuts.slice(1) : deepCuts,
     mainstream,
-    total: day.length,
+    total: pool.length,
   }
 }
 
