@@ -3,6 +3,7 @@ import { Inter, Merriweather, JetBrains_Mono } from 'next/font/google'
 import './globals.css'
 import { ThemeProvider } from '@/components/theme-provider'
 import { BookmarksProvider } from '@/components/bookmarks-provider'
+import { SavedBriefingsProvider } from '@/components/saved-briefings-provider'
 import { Toaster } from '@/components/ui/toaster'
 
 const inter = Inter({
@@ -93,8 +94,10 @@ export default function RootLayout({
           disableTransitionOnChange
         >
           <BookmarksProvider>
-            {children}
-            <Toaster />
+            <SavedBriefingsProvider>
+              {children}
+              <Toaster />
+            </SavedBriefingsProvider>
           </BookmarksProvider>
         </ThemeProvider>
       </body>
