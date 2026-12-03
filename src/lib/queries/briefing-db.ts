@@ -72,16 +72,22 @@ function dayRange(date: string): { start: Date; end: Date } {
 }
 
 export async function getDailyBriefingDb(date: string): Promise<BriefingResult> {
-  const { start, end } = dayRange(date)
-  const rows = await getDb()
+  const db = getDb()
+  const base = db
     .select(articleViewSelection)
     .from(articles)
     .innerJoin(newsSources, eq(articles.sourceId, newsSources.id))
-    .where(and(
-      gte(articles.publishedAt, start),
-      lt(articles.publishedAt, end),
-      isNotNull(articles.analyzedAt),
-    ))
+
+  const rows = date === 'all'
+    ? await base.where(isNotNull(articles.analyzedAt))
+    : await (async () => {
+        const { start, end } = dayRange(date)
+        return base.where(and(
+          gte(articles.publishedAt, start),
+          lt(articles.publishedAt, end),
+          isNotNull(articles.analyzedAt),
+        ))
+      })()
 
   const day = sortByRank(rows.map(asArticleView))
   const deepCuts = day.filter((article) => article.tier === 'deep_cut' || article.tier === 'manual')

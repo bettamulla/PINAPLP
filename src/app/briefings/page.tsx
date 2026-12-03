@@ -3,7 +3,7 @@
 import * as React from 'react'
 import Link from 'next/link'
 import { useRouter } from 'next/navigation'
-import { getDailyBriefing, type BriefingResult } from '@/lib/queries/briefing'
+import type { BriefingResult } from '@/lib/queries/briefing'
 import {
   GENRES,
   articleKey,
@@ -71,6 +71,7 @@ export default function BriefingPage({ searchParams }: BriefingPageProps) {
   const [error, setError] = React.useState<string | null>(null)
   const [reloadKey, setReloadKey] = React.useState(0)
   const [focusedIndex, setFocusedIndex] = React.useState(0)
+  const [refreshing, setRefreshing] = React.useState(false)
 
   React.useEffect(() => setDateInput(date), [date])
 
@@ -84,7 +85,11 @@ export default function BriefingPage({ searchParams }: BriefingPageProps) {
     let cancelled = false
     setLoading(true)
     setError(null)
-    getDailyBriefing(date)
+    fetch(`/api/briefings?date=${encodeURIComponent(date)}`, { cache: 'no-store' })
+      .then(async (res) => {
+        if (!res.ok) throw new Error('Failed to load briefing')
+        return res.json() as Promise<BriefingResult & { demoMode?: boolean }>
+      })
       .then((result) => {
         if (!cancelled) setBriefing(result)
       })
@@ -208,9 +213,20 @@ export default function BriefingPage({ searchParams }: BriefingPageProps) {
     if (!briefing) return
     saveBriefing({
       date,
-      label: date === 'all' ? 'All fixtures briefing' : `Briefing ${date}`,
+      label: date === 'all' ? 'All stories briefing' : `Briefing ${date}`,
       articleKeys: visible.all.map(articleKey),
     })
+  }
+
+  const onRefreshFeed = async () => {
+    setRefreshing(true)
+    try {
+      await fetch('/api/cron/ingest', { method: 'POST' })
+      await fetch('/api/cron/analyze', { method: 'POST' })
+      setReloadKey((k) => k + 1)
+    } finally {
+      setRefreshing(false)
+    }
   }
 
   if (loading) return <BriefingsSkeleton />
@@ -243,7 +259,7 @@ export default function BriefingPage({ searchParams }: BriefingPageProps) {
               {savedBriefing ? savedBriefing.label : 'Daily briefing'}
             </h1>
             <p className="mt-1 text-sm text-muted-foreground">
-              {date === 'all' ? 'All fixtures · older + recent' : new Date(date).toLocaleDateString('en-GB', { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' })}
+              {date === 'all' ? 'All stories · live organic feed' : new Date(date).toLocaleDateString('en-GB', { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' })}
               {visible.suggested.size > 0 ? ` · ${visible.suggested.size} suggested based on your saves` : ''}
             </p>
           </div>
@@ -257,6 +273,7 @@ export default function BriefingPage({ searchParams }: BriefingPageProps) {
                 className="rounded-md border border-input bg-background px-2 py-1.5 text-xs text-foreground"
               />
             </label>
+            <button type="button" onClick={onRefreshFeed} disabled={refreshing} className="rounded-md border border-input px-3 py-1.5 text-xs text-foreground hover:bg-accent disabled:opacity-50">{refreshing ? 'Refreshing…' : 'Refresh feed'}</button>
             <button type="button" onClick={onSaveBriefing} className="rounded-md border border-input px-3 py-1.5 text-xs text-foreground hover:bg-accent">Save briefing</button>
           </div>
         </div>
@@ -268,7 +285,7 @@ export default function BriefingPage({ searchParams }: BriefingPageProps) {
       <KeyboardShortcuts onNavigate={onNavigate} onBookmark={onBookmark} />
 
       {briefing.total === 0 ? (
-        <EmptyState date={date} />
+        <EmptyState date={date} onRefresh={onRefreshFeed} refreshing={refreshing} />
       ) : visible.all.length === 0 ? (
         <FilterEmptyState onClear={() => onToggleGenre('__all__')} />
       ) : (
@@ -320,21 +337,21 @@ function BriefingsSkeleton() {
   )
 }
 
-function EmptyState({ date }: { date: string }) {
+function EmptyState({ date, onRefresh, refreshing }: { date: string; onRefresh?: () => void; refreshing?: boolean }) {
   return (
     <div className="rounded-2xl border border-border bg-card p-10 text-center md:p-14">
       <h2 className="font-serif text-lg font-bold text-foreground">
-        No stories for {date}
+        {date === 'all' ? 'No stories yet' : `No stories for ${date}`}
       </h2>
       <p className="mx-auto mt-2 max-w-md text-sm text-muted-foreground">
-        Try another date, or clear the genre filters.
+        {date === 'all'
+          ? 'Your feed is organic. Hit “Refresh feed” to ingest and analyze sources, or wait for the scheduled cron run.'
+          : 'Try another date, clear the genre filters, or switch to All stories.'}
       </p>
-      <Link
-        href="/briefings"
-        className="mt-6 inline-block text-sm font-medium text-primary hover:text-primary/80"
-      >
-        View today
-      </Link>
+      <div className="mt-6 flex items-center justify-center gap-3">
+        {onRefresh && <button type="button" onClick={onRefresh} disabled={refreshing} className="rounded-md border border-input px-3 py-1.5 text-sm text-foreground hover:bg-accent disabled:opacity-50">{refreshing ? 'Refreshing…' : 'Refresh feed'}</button>}
+        <Link href="/briefings?date=all" className="text-sm font-medium text-primary hover:text-primary/80">View all stories</Link>
+      </div>
     </div>
   )
 }
