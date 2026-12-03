@@ -1,22 +1,19 @@
 import { articles as fixtureArticles } from '../fixtures/articles.mjs'
 import { articleKey, type ArticleView, type Genre, type ArticleTier, type ImpactType } from './types.ts'
 
-function isDemoMode(): boolean {
-  return process.env.DEMO_MODE === 'true'
-}
+const USE_FIXTURES = process.env.USE_FIXTURES !== 'false'
 
 const combinedScore = (a: ArticleView): number =>
   (a.obscurity ?? 0) + (a.insight ?? 0)
 
-const sortByScore = (a: ArticleView[], b: ArticleView[]): number => {
-  const sa = combinedScore(a[0])
-  const sb = combinedScore(b[0])
+const sortByScore = (a: ArticleView, b: ArticleView): number => {
+  const sa = combinedScore(a)
+  const sb = combinedScore(b)
   if (sb !== sa) return sb - sa
-  // Deterministic tie-break: most recent first, then title.
-  const ta = a[0].publishedAt ?? ''
-  const tb = b[0].publishedAt ?? ''
+  const ta = a.publishedAt ?? ''
+  const tb = b.publishedAt ?? ''
   if (tb !== ta) return tb.localeCompare(ta)
-  return (a[0].title ?? '').localeCompare(b[0].title ?? '')
+  return (a.title ?? '').localeCompare(b.title ?? '')
 }
 
 function filterByDate(articles: ArticleView[], date: string): ArticleView[] {
@@ -41,15 +38,8 @@ export interface BriefingFilters {
   date?: string | null
 }
 
-/**
- * Get the daily briefing for a date.
- *
- * Database-backed by default. Fixtures are available only with DEMO_MODE=true.
- */
 export async function getDailyBriefing(date: string): Promise<BriefingResult> {
-  if (isDemoMode()) {
-    return getDailyBriefingFixtures(date)
-  }
+  if (USE_FIXTURES) return getDailyBriefingFixtures(date)
   return getDailyBriefingDb(date)
 }
 
@@ -61,11 +51,11 @@ async function getDailyBriefingFixtures(date: string): Promise<BriefingResult> {
 
   const deepCuts = day
     .filter((a) => a.tier === 'deep_cut' || a.tier === 'manual')
-    .sort((a, b) => sortByScore([a], [b]))
+    .sort(sortByScore)
 
   const mainstream = day
     .filter((a) => a.tier === 'mainstream')
-    .sort((a, b) => sortByScore([a], [b]))
+    .sort(sortByScore)
 
   const deepCut = deepCuts[0] ?? null
 
@@ -79,60 +69,46 @@ async function getDailyBriefingFixtures(date: string): Promise<BriefingResult> {
 }
 
 async function getDailyBriefingDb(date: string): Promise<BriefingResult> {
-  const { getDailyBriefingDb: queryLiveDatabase } = await import('./briefing-db')
-  return queryLiveDatabase(date)
+  void date
+  throw new Error('Drizzle briefing path not yet implemented; set USE_FIXTURES=true')
 }
 
-/**
- * Get articles for a genre, optionally filtered by tier and date.
- */
 export async function getByGenre(
   genre: Genre,
-  filters?: BriefingFilters
+  filters?: BriefingFilters,
 ): Promise<ArticleView[]> {
-  if (isDemoMode()) {
+  if (USE_FIXTURES) {
     let results = fixtureArticles.filter((a) => a.genre === genre)
-    if (filters?.tier) {
-      results = results.filter((a) => a.tier === filters.tier)
-    }
-    if (filters?.date) {
-      results = filterByDate(results, filters.date)
-    }
-    return results.sort((a, b) => sortByScore([a], [b]))
+    if (filters?.tier) results = results.filter((a) => a.tier === filters.tier)
+    if (filters?.date) results = filterByDate(results, filters.date)
+    return results.sort(sortByScore)
   }
   return getByGenreDb(genre, filters)
 }
 
 async function getByGenreDb(
   genre: Genre,
-  filters?: BriefingFilters
+  filters?: BriefingFilters,
 ): Promise<ArticleView[]> {
-  const { getByGenreDb: queryLiveDatabase } = await import('./briefing-db')
-  return queryLiveDatabase(genre, filters)
+  void genre
+  void filters
+  throw new Error('Drizzle genre path not yet implemented; set USE_FIXTURES=true')
 }
 
-/**
- * Get saved/bookmarked articles that match the IDs held by the user's browser.
- * Demo fixtures and database-backed queries share the same result contract.
- */
 export async function getSaved(filters?: {
   genre?: Genre | null
   tier?: ArticleTier | null
   savedIds?: string[]
 }): Promise<ArticleView[]> {
-  if (isDemoMode()) {
+  if (USE_FIXTURES) {
     let results = fixtureArticles
     if (filters?.savedIds?.length) {
       const savedSet = new Set(filters.savedIds)
       results = results.filter((a) => savedSet.has(articleKey(a)))
     }
-    if (filters?.genre) {
-      results = results.filter((a) => a.genre === filters.genre)
-    }
-    if (filters?.tier) {
-      results = results.filter((a) => a.tier === filters.tier)
-    }
-    return results.sort((a, b) => sortByScore([a], [b]))
+    if (filters?.genre) results = results.filter((a) => a.genre === filters.genre)
+    if (filters?.tier) results = results.filter((a) => a.tier === filters.tier)
+    return results.sort(sortByScore)
   }
   return getSavedDb(filters)
 }
@@ -142,9 +118,8 @@ async function getSavedDb(filters?: {
   tier?: ArticleTier | null
   savedIds?: string[]
 }): Promise<ArticleView[]> {
-  const { getSavedDb: queryLiveDatabase } = await import('./briefing-db')
-  return queryLiveDatabase(filters)
+  void filters
+  throw new Error('Drizzle saved path not yet implemented; set USE_FIXTURES=true')
 }
 
-/** Re-export types for consumers. */
 export type { ArticleView, Genre, ArticleTier, ImpactType }

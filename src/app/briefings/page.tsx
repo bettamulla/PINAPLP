@@ -3,7 +3,7 @@
 import * as React from 'react'
 import Link from 'next/link'
 import { useRouter } from 'next/navigation'
-import type { BriefingResult } from '@/lib/queries/briefing'
+import { getDailyBriefing, type BriefingResult } from '@/lib/queries/briefing'
 import {
   GENRES,
   articleKey,
@@ -17,22 +17,14 @@ import { GenreFilterBar, type GenreToggle } from '@/components/genre-filter-bar'
 import { useBookmarks } from '@/components/bookmarks-provider'
 import { KeyboardShortcuts } from '@/components/keyboard-shortcuts'
 
-interface BriefingResponse extends BriefingResult {
-  demoMode: boolean
-}
+const DEFAULT_DATE = '2026-11-28'
 
 interface BriefingPageProps {
   searchParams?: { date?: string; genre?: string | string[] }
 }
 
 function validDate(value: string | undefined): string {
-  if (!value || !/^\d{4}-\d{2}-\d{2}$/.test(value)) {
-    return new Date().toISOString().slice(0, 10)
-  }
-  const parsed = new Date(`${value}T00:00:00.000Z`)
-  return Number.isFinite(parsed.getTime()) && parsed.toISOString().slice(0, 10) === value
-    ? value
-    : new Date().toISOString().slice(0, 10)
+  return value && /^\d{4}-\d{2}-\d{2}$/.test(value) ? value : DEFAULT_DATE
 }
 
 function normalizeGenres(value: string | string[] | undefined): Genre[] {
@@ -55,7 +47,7 @@ export default function BriefingPage({ searchParams }: BriefingPageProps) {
 
   const [selectedGenres, setSelectedGenres] = React.useState<Genre[]>(initialGenres)
   const [dateInput, setDateInput] = React.useState(date)
-  const [briefing, setBriefing] = React.useState<BriefingResponse | null>(null)
+  const [briefing, setBriefing] = React.useState<BriefingResult | null>(null)
   const [loading, setLoading] = React.useState(true)
   const [error, setError] = React.useState<string | null>(null)
   const [reloadKey, setReloadKey] = React.useState(0)
@@ -73,12 +65,7 @@ export default function BriefingPage({ searchParams }: BriefingPageProps) {
     let cancelled = false
     setLoading(true)
     setError(null)
-    fetch(`/api/briefings?date=${encodeURIComponent(date)}`, { cache: 'no-store' })
-      .then(async (response) => {
-        if (!response.ok) throw new Error('Briefing request failed')
-        const result: BriefingResponse = await response.json()
-        return result
-      })
+    getDailyBriefing(date)
       .then((result) => {
         if (!cancelled) setBriefing(result)
       })
@@ -213,11 +200,6 @@ export default function BriefingPage({ searchParams }: BriefingPageProps) {
             <h1 className="font-serif text-3xl font-bold tracking-tight text-foreground">
               Daily briefing
             </h1>
-            {briefing?.demoMode && (
-              <span className="mt-2 inline-flex rounded border border-amber-500/40 bg-amber-950/30 px-2 py-0.5 font-mono text-[10px] font-semibold tracking-wider text-amber-300">
-                DEMO
-              </span>
-            )}
             <p className="mt-1 text-sm text-muted-foreground">
               {new Date(date).toLocaleDateString('en-GB', {
                 weekday: 'long',
