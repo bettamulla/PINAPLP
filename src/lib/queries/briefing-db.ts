@@ -1,5 +1,5 @@
 import 'server-only'
-import { and, eq, gte, inArray, isNotNull, lt } from 'drizzle-orm'
+import { and, desc, eq, gte, inArray, isNotNull, lt, notInArray } from 'drizzle-orm'
 import { getDb } from '@/db'
 import { articles, newsSources } from '@/db/schema'
 import { GENRES, IMPACT_TYPES, type ArticleView, type Genre, type ArticleTier } from './types'
@@ -71,6 +71,8 @@ function dayRange(date: string): { start: Date; end: Date } {
   return { start, end }
 }
 
+const MIN_PER_GENRE = 7
+
 export async function getDailyBriefingDb(date: string): Promise<BriefingResult> {
   const db = getDb()
   const base = db
@@ -89,7 +91,34 @@ export async function getDailyBriefingDb(date: string): Promise<BriefingResult> 
         ))
       })()
 
-  const day = sortByRank(rows.map(asArticleView))
+  const selected = rows.map(asArticleView)
+  const selectedUrls = new Set(selected.map((a) => a.url).filter(Boolean) as string[])
+
+  // Hard minimum: ensure at least MIN_PER_GENRE per genre, filling from older stories by date.
+  for (const genre of GENRES) {
+    const count = selected.filter((a) => a.genre === genre).length
+    if (count >= MIN_PER_GENRE) continue
+    const needed = MIN_PER_GENRE - count
+    const exclude = Array.from(selectedUrls)
+    const whereParts = [eq(articles.genre, genre), isNotNull(articles.analyzedAt)]
+    if (exclude.length > 0) whereParts.push(notInArray(articles.url, exclude))
+    const fillers = await db
+      .select(articleViewSelection)
+      .from(articles)
+      .innerJoin(newsSources, eq(articles.sourceId, newsSources.id))
+      .where(and(...whereParts))
+      .orderBy(desc(articles.publishedAt))
+      .limit(needed)
+    for (const row of fillers) {
+      const a = asArticleView(row)
+      if (a.url && !selectedUrls.has(a.url)) {
+        selected.push(a)
+        selectedUrls.add(a.url)
+      }
+    }
+  }
+
+  const day = sortByRank(selected)
   const deepCuts = day.filter((article) => article.tier === 'deep_cut' || article.tier === 'manual')
   const mainstream = day.filter((article) => article.tier === 'mainstream')
   const deepCut = deepCuts[0] ?? null
