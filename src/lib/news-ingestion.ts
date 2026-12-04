@@ -43,6 +43,27 @@ const BioRxivEntrySchema = z.object({
   category: z.string().nullish(),
 })
 
+const AllNewsSourceSchema = z.object({
+  name: z.string().trim().min(1).nullish(),
+  url: z.string().trim().nullish(),
+})
+
+const AllNewsArticleSchema = z.object({
+  title: z.string().trim().min(1),
+  url: z.string().url(),
+  description: z.string().nullish(),
+  content: z.string().nullish(),
+  image: z.string().nullish(),
+  publishedAt: z.string().trim().min(1),
+  authors: z.array(z.string()).nullish(),
+  category: z.string().nullish(),
+  source: AllNewsSourceSchema.nullish(),
+})
+
+const AllNewsResponseSchema = z.object({
+  articles: z.array(z.unknown()).default([]),
+})
+
 export const DEFAULT_SOURCES: NewsSourceConfig[] = [...NEWS_SOURCES]
 
 const SOURCE_REQUEST_TIMEOUT_MS = 10_000
@@ -130,6 +151,88 @@ async function fetchBioRxivFeed(config: NewsSourceConfig): Promise<NewsArticle[]
   return parseBioRxivResponse(await response.json(), config)
 }
 
+function domainFromUrl(url: string | null | undefined): string | null {
+  if (!url) return null
+  try {
+    return new URL(url).hostname.replace(/^www\./, '')
+  } catch {
+    return null
+  }
+}
+
+export function parseAllNewsResponse(
+  payload: unknown,
+  config: NewsSourceConfig,
+): NewsArticle[] {
+  const envelope = AllNewsResponseSchema.safeParse(payload)
+  if (!envelope.success) {
+    throw new Error('AllNews response did not contain articles')
+  }
+
+  return envelope.data.articles.flatMap((value) => {
+    const result = AllNewsArticleSchema.safeParse(value)
+    if (!result.success) return []
+
+    const entry = result.data
+    const publishedAt = new Date(entry.publishedAt)
+    if (!Number.isFinite(publishedAt.getTime())) return []
+
+    const sourceDomain =
+      domainFromUrl(entry.source?.url) ?? domainFromUrl(entry.url) ?? config.domain
+    const knownSource = NEWS_SOURCES.find((s) => s.domain === sourceDomain)
+    const sourceName = cleanFeedText(entry.source?.name ?? null) ?? knownSource?.name ?? config.name
+    const sourceType: NewsArticle['source']['type'] =
+      knownSource?.type === 'rss' || knownSource?.type === 'biorxiv' ? knownSource.type === 'biorxiv' ? 'api' : 'rss' : 'api'
+    const tier = knownSource?.tier ?? config.tier
+    const summary = cleanFeedText(entry.description ?? null)
+    const content = cleanFeedText(entry.content ?? null) ?? summary ?? undefined
+    const imageUrl = entry.image && /^https?:\/\//.test(entry.image) ? entry.image : undefined
+
+    const article = NewsArticleSchema.safeParse({
+      id: entry.url,
+      title: cleanFeedText(entry.title) ?? entry.title,
+      url: entry.url,
+      content,
+      summary: summary ?? undefined,
+      author: entry.authors?.filter(Boolean).join(', ') || undefined,
+      publishedAt: publishedAt.toISOString(),
+      source: { name: sourceName, domain: sourceDomain, type: sourceType },
+      tier,
+      imageUrl,
+      topics: entry.category ? [entry.category] : [],
+    })
+    return article.success ? [article.data] : []
+  })
+}
+
+async function fetchAllNewsFeed(config: NewsSourceConfig): Promise<NewsArticle[]> {
+  const apiKey = process.env.ALLNEWS_API_KEY?.trim()
+  if (!apiKey) return []
+
+  const endpoint = (config.apiEndpoint ?? 'https://api.allnewsapi.com').replace(/\/$/, '')
+  const url = new URL(`${endpoint}/search`)
+  url.searchParams.set('apikey', apiKey)
+  url.searchParams.set('lang', 'en')
+  url.searchParams.set('max', '5')
+  url.searchParams.set('sortby', 'publishedAt')
+  url.searchParams.set('q', 'world OR technology OR science OR business OR geopolitics')
+
+  const response = await fetch(url, {
+    headers: {
+      'User-Agent': 'SIGNAL Intelligence Platform/1.0',
+      'Accept': 'application/json',
+    },
+    signal: AbortSignal.timeout(SOURCE_REQUEST_TIMEOUT_MS),
+    next: { revalidate: 1800 },
+  })
+
+  if (!response.ok) {
+    throw new Error(`AllNews API error: ${response.status}`)
+  }
+
+  return parseAllNewsResponse(await response.json(), config)
+}
+
 export async function fetchFromSource(config: NewsSourceConfig): Promise<NewsArticle[]> {
   if (config.type === 'rss' && config.rssUrl) {
     try {
@@ -144,6 +247,15 @@ export async function fetchFromSource(config: NewsSourceConfig): Promise<NewsArt
   if (config.type === 'biorxiv') {
     try {
       return await fetchBioRxivFeed(config)
+    } catch (error) {
+      console.error(`Error fetching from ${config.name}:`, error)
+      return []
+    }
+  }
+
+  if (config.type === 'allnews') {
+    try {
+      return await fetchAllNewsFeed(config)
     } catch (error) {
       console.error(`Error fetching from ${config.name}:`, error)
       return []

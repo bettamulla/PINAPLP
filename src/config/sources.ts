@@ -7,7 +7,7 @@ export interface NewsSourceConfig {
   name: string
   domain: string
   tier: NewsSourceTier
-  type: 'rss' | 'biorxiv' | 'manual'
+  type: 'rss' | 'biorxiv' | 'manual' | 'allnews'
   rssUrl?: string
   apiEndpoint?: string
 }
@@ -200,6 +200,14 @@ export const NEWS_SOURCES: NewsSourceConfig[] = [
     tier: 'deep_cut',
     type: 'rss',
     rssUrl: 'https://computerhistory.org/atchm/feed/',
+  },
+  {
+    id: 'allnews-api',
+    name: 'AllNews',
+    domain: 'allnewsapi.com',
+    tier: 'mainstream',
+    type: 'allnews',
+    apiEndpoint: 'https://api.allnewsapi.com',
   },
   {
     id: 'manual-submissions',
