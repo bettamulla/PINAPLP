@@ -1,10 +1,9 @@
-import { readFileSync, rmSync } from 'node:fs'
+import { readFileSync } from 'node:fs'
 import { spawn } from 'node:child_process'
-import { fileURLToPath } from 'node:url'
 import { dirname, resolve } from 'node:path'
+import { fileURLToPath } from 'node:url'
 
-const scriptDir = dirname(fileURLToPath(import.meta.url))
-const projectRoot = resolve(scriptDir, '..')
+const projectRoot = resolve(dirname(fileURLToPath(import.meta.url)), '..')
 const envExample = readFileSync(resolve(projectRoot, '.env.example'), 'utf8')
 const childEnv = { ...process.env }
 
@@ -12,19 +11,22 @@ for (const match of envExample.matchAll(/^\s*(?:export\s+)?([A-Za-z_][A-Za-z0-9_
   childEnv[match[1]] = ''
 }
 
-// Limit Next.js build workers on Windows to avoid concurrent directory creation races.
-if (process.platform === 'win32') childEnv.CIRCLE_NODE_TOTAL = '2'
+if (process.platform === 'win32') {
+  const nodeOptions = childEnv.NODE_OPTIONS?.trim() ?? ''
+  if (!nodeOptions.split(/\s+/).includes('--use-system-ca')) {
+    childEnv.NODE_OPTIONS = [nodeOptions, '--use-system-ca'].filter(Boolean).join(' ')
+  }
+}
 
-rmSync(resolve(projectRoot, '.next'), { recursive: true, force: true })
-
-const child = spawn(process.execPath, [resolve(projectRoot, 'node_modules', 'next', 'dist', 'bin', 'next'), 'build'], {
+const nextCli = resolve(projectRoot, 'node_modules', 'next', 'dist', 'bin', 'next')
+const child = spawn(process.execPath, [nextCli, 'build'], {
   cwd: projectRoot,
   env: childEnv,
   stdio: 'inherit',
 })
 
 child.on('error', (error) => {
-  console.error('Failed to start next build:', error)
+  console.error('Unable to start Next.js build:', error)
   process.exitCode = 1
 })
 

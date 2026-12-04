@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<feed xmlns="http://www.w3.org/2005/Atom">
+  <entry>
+    <title>Field observations &amp; unusual migration</title>
+    <link rel="self" href="https://feeds.example.test/nature.xml" />
+    <link rel="alternate" href="../stories/migration?utm_source=atom&amp;id=2" />
+    <id>urn:example:migration-2</id>
+    <updated>2025-11-27T12:15:00Z</updated>
+    <summary type="html">&lt;p&gt;A long-distance &ldquo;detour&rdquo; was observed.&lt;/p&gt;</summary>
+    <author><name>Dr Example</name></author>
+  </entry>
+</feed>

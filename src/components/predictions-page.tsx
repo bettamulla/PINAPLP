@@ -1,8 +1,12 @@
 'use client'
 
 import * as React from 'react'
-import { formatDate } from '@/lib/utils';
-import { Plus, Target, TrendingUp, TrendingDown, Brain, Clock, CheckCircle, XCircle, HelpCircle, BarChart2, Zap, Flag, Edit2, Calendar } from 'lucide-react';
+import { formatDate } from '@/lib/utils'
+import {
+  Plus, Target, TrendingUp, TrendingDown,
+  Brain, Clock, CheckCircle, XCircle, HelpCircle,
+  BarChart2, Zap, Flag, Edit2, Calendar
+} from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import { Card, CardContent, CardHeader, CardTitle, CardDescription } from '@/components/ui/card'
 import { Badge } from '@/components/ui/badge'
@@ -10,14 +14,10 @@ import { Input } from '@/components/ui/input'
 import { Textarea } from '@/components/ui/textarea'
 import { Label } from '@/components/ui/label'
 import { Tabs, TabsList, TabsTrigger, TabsContent } from '@/components/ui/tabs'
-
-
 import { Progress } from '@/components/ui/progress'
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select'
 import { Slider } from '@/components/ui/slider'
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogTrigger, DialogFooter } from '@/components/ui/dialog'
-
-
 import { Tooltip, TooltipProvider, TooltipTrigger, TooltipContent } from '@/components/ui/tooltip'
 import { ResponsiveContainer, BarChart, Bar, XAxis, YAxis, CartesianGrid, Tooltip as RechartsTooltip, Cell } from 'recharts'
 

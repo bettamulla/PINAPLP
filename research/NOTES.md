@@ -16,14 +16,16 @@
 11. Commonplace book reframes PINAPLP's knowledge feature.
 12. check.mjs uses __dirname for robust path resolution.
 13. Fixtures require 3+ files per source dir; all 6 sources have 3+.
-14. Strange feeds: 31 verified (zoology, materials, math, history of tech, independent researchers), excluding arXiv/HN/large outlets.
+14. Strange feeds: 42 verified (zoology, geology, materials, chemistry, engineering, history, math, independent researchers), excluding arXiv/HN/large outlets. 18 are in the target topics (materials/chemistry/geology/zoology/engineering/history, no math).
+15. Added 2026-11-27 to strengthen target-topic coverage: Compound Chem (chemistry), Chemistry Stack Exchange (chemistry community), All About Circuits (engineering), 3DPrint.com (engineering), Geology Page and Geology Science (geology). All returned 200, parsed, and posted within 90 days.
 
 ## Counts (match sources.json)
-- Total feeds: 76 (66 niche + 10 mainstream)
-- Niche: 66 (>=30)
+- Total feeds: 89 (79 niche + 10 mainstream)
+- Niche: 79 (>=30)
 - Mainstream: 10 (>=10)
-- Strange (small, non-arxiv, non-HN): 31 (>=25)
-- By class: preprint 2, community 6, blog 23, press 8, mainstream 10
+- Strange (small, non-arxiv, non-HN): 42 (>=25)
+- Strange in target topics: 18 (>=15)
+- By class: preprint 2, community 7, blog 59, press 11, mainstream 10
 - Baselines: 5 classes (preprint, community, blog, press, mainstream)
 - Fixtures: 6 source dirs, 41 files, all parse
 

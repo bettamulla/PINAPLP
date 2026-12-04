@@ -49,3 +49,23 @@ turbo.yaml
 
 # Research notes (agent-owned)
 research/work/
+
+# Agent/tooling scratch (preserved on disk, not committed)
+.repowise/
+.claude/
+.github/
+.mcp.json
+
+# Large binaries / backups (do not commit)
+*.zip
+node-v24.22.3-win-x64/
+node-portable.zip
+
+# Lint / scratch outputs
+analysis.txt
+eslint_output.txt
+lint_after.txt
+lint_after2.txt
+lint_escape.txt
+lint_output.txt
+output.json

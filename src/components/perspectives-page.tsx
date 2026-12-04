@@ -2,13 +2,12 @@
 
 import * as React from 'react'
 import { formatDate } from '@/lib/utils'
-import { Search, Columns, Brain, FileText, RefreshCw, Plus, Check, X, ChevronDown, ChevronUp } from 'lucide-react';
+import { Search, Columns, Brain, FileText, RefreshCw, Plus, Check, X, ChevronDown, ChevronUp } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
 import { Badge } from '@/components/ui/badge'
 import { Input } from '@/components/ui/input'
-import { Tabs, TabsList, TabsTrigger } from '@/components/ui/tabs';
-
+import { Tabs, TabsList, TabsTrigger } from '@/components/ui/tabs'
 import { Separator } from '@/components/ui/separator'
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger, DropdownMenuSeparator } from '@/components/ui/dropdown-menu'
 

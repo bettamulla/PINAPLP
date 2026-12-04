@@ -1,5 +1,20 @@
-import { pgTable, uuid, varchar, text, timestamp, boolean, integer, decimal, jsonb, index, uniqueIndex, pgEnum, vector } from 'drizzle-orm/pg-core';
+import {
+  pgTable,
+  uuid,
+  varchar,
+  text,
+  timestamp,
+  boolean,
+  integer,
+  decimal,
+  jsonb,
+  index,
+  uniqueIndex,
+  pgEnum,
+  vector,
+} from 'drizzle-orm/pg-core'
 import { relations } from 'drizzle-orm'
+import type { NewsSourceTier } from '../config/sources'
 
 // Enums
 export const topicEnum = pgEnum('topic', [
@@ -83,6 +98,7 @@ export const newsSources = pgTable(
     logoUrl: varchar('logo_url', { length: 500 }),
     sourceType: sourceTypeEnum('source_type').default('api'),
     rssUrl: varchar('rss_url', { length: 500 }),
+    tier: varchar('tier', { length: 20 }).$type<NewsSourceTier>().notNull().default('mainstream'),
     apiConfig: jsonb('api_config').default({}),
     isActive: boolean('is_active').default(true),
     credibilityScore: decimal('credibility_score', { precision: 3, scale: 2 }).default('0.5'),
@@ -108,6 +124,7 @@ export const articles = pgTable(
     title: varchar('title', { length: 500 }).notNull(),
     slug: varchar('slug', { length: 500 }).notNull(),
     url: varchar('url', { length: 1000 }).notNull().unique(),
+    contentHash: varchar('content_hash', { length: 64 }),
     content: text('content'),
     summary: text('summary'),
     excerpt: text('excerpt'),
@@ -115,22 +132,34 @@ export const articles = pgTable(
     author: varchar('author', { length: 255 }),
     publishedAt: timestamp('published_at', { withTimezone: true }).notNull(),
     topics: topicEnum('topics').array().default([]),
+    genre: varchar('genre', { length: 60 }),
+    tier: varchar('tier', { length: 20 }).$type<NewsSourceTier>().notNull().default('mainstream'),
     entities: jsonb('entities').default([]),
     keywords: varchar('keywords', { length: 100 }).array().default([]),
+    obscurity: integer('obscurity'),
+    insight: integer('insight'),
     importanceScore: decimal('importance_score', { precision: 4, scale: 2 }).default('0'),
+    scoreReason: text('score_reason'),
+    impactLine: text('impact_line'),
+    impactType: varchar('impact_type', { length: 30 }),
     wordCount: integer('word_count'),
     readingTimeMinutes: integer('reading_time_minutes'),
     language: varchar('language', { length: 10 }).default('en'),
     isProcessed: boolean('is_processed').default(false),
     processedAt: timestamp('processed_at', { withTimezone: true }),
+    analyzedAt: timestamp('analyzed_at', { withTimezone: true }),
     createdAt: timestamp('created_at', { withTimezone: true }).defaultNow().notNull(),
     updatedAt: timestamp('updated_at', { withTimezone: true }).defaultNow().notNull(),
   },
   (table) => ({
     urlIdx: uniqueIndex('articles_url_idx').on(table.url),
+    contentHashIdx: uniqueIndex('articles_content_hash_idx').on(table.contentHash),
     sourceIdIdx: index('articles_source_id_idx').on(table.sourceId),
     publishedAtIdx: index('articles_published_at_idx').on(table.publishedAt),
+    analyzedAtIdx: index('articles_analyzed_at_idx').on(table.analyzedAt),
     topicsIdx: index('articles_topics_idx').on(table.topics),
+    tierIdx: index('articles_tier_idx').on(table.tier),
+    genreIdx: index('articles_genre_idx').on(table.genre),
     importanceScoreIdx: index('articles_importance_score_idx').on(table.importanceScore),
     isProcessedIdx: index('articles_is_processed_idx').on(table.isProcessed),
   })
@@ -657,6 +686,33 @@ export const userAnnotationsRelations = relations(userAnnotations, ({ one }) => 
   }),
 }))
 
+// LLM cache / usage (Stage 1 intelligence)
+export const llmCache = pgTable(
+  'llm_cache',
+  {
+    hash: varchar('hash', { length: 64 }).primaryKey(),
+    output: jsonb('output').notNull(),
+    createdAt: timestamp('created_at', { withTimezone: true }).defaultNow().notNull(),
+  },
+  (table) => ({
+    createdAtIdx: index('llm_cache_created_at_idx').on(table.createdAt),
+  })
+)
+
+export const llmUsage = pgTable(
+  'llm_usage',
+  {
+    date: varchar('date', { length: 10 }).notNull(), // YYYY-MM-DD
+    provider: varchar('provider', { length: 40 }).notNull(),
+    calls: integer('calls').notNull().default(0),
+    tokens: integer('tokens').notNull().default(0),
+    updatedAt: timestamp('updated_at', { withTimezone: true }).defaultNow().notNull(),
+  },
+  (table) => ({
+    dateProviderIdx: uniqueIndex('llm_usage_date_provider_idx').on(table.date, table.provider),
+  })
+)
+
 export const articleEmbeddingsRelations = relations(articleEmbeddings, ({ one }) => ({
   article: one(articles, {
     fields: [articleEmbeddings.articleId],
@@ -701,3 +757,7 @@ export type UserAnnotation = typeof userAnnotations.$inferSelect
 export type NewUserAnnotation = typeof userAnnotations.$inferInsert
 export type ArticleEmbedding = typeof articleEmbeddings.$inferSelect
 export type NewArticleEmbedding = typeof articleEmbeddings.$inferInsert
+export type LlmCache = typeof llmCache.$inferSelect
+export type NewLlmCache = typeof llmCache.$inferInsert
+export type LlmUsage = typeof llmUsage.$inferSelect
+export type NewLlmUsage = typeof llmUsage.$inferInsert

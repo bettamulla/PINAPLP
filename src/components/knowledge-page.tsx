@@ -2,22 +2,19 @@
 
 import * as React from 'react'
 import { formatDate, formatRelative } from '@/lib/utils'
-import { Brain, BookOpen, RotateCcw, TrendingUp, Target, Check, Sparkles, Clock, BarChart2, RefreshCw, Zap, Eye, LayoutGrid, List } from 'lucide-react';
+import {
+  Brain, BookOpen, RotateCcw, TrendingUp, Target, Check,
+  Sparkles, Clock, BarChart2, RefreshCw, Eye, LayoutGrid, List, Zap
+} from 'lucide-react'
 import { Button } from '@/components/ui/button'
-import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
+import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
 import { Badge } from '@/components/ui/badge'
 import { Input } from '@/components/ui/input'
 import { Tabs, TabsList, TabsTrigger, TabsContent } from '@/components/ui/tabs'
-
-
 import { Progress } from '@/components/ui/progress'
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select'
 import { Slider } from '@/components/ui/slider'
-import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogFooter } from '@/components/ui/dialog';
-
-
-
-
+import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogFooter } from '@/components/ui/dialog'
 import { Label } from '@/components/ui/label'
 import { ResponsiveContainer, AreaChart, Area, XAxis, YAxis, CartesianGrid, Tooltip as RechartsTooltip } from 'recharts'
 

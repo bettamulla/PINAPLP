@@ -1,4 +1,14 @@
 import { z } from 'zod'
+import {
+  NEWS_SOURCES,
+  SOURCE_TIERS,
+  type NewsSourceConfig,
+} from '../config/sources.ts'
+import {
+  cleanFeedText,
+  deduplicateArticles as deduplicateFeedArticles,
+  parseRSSFeed as parseFeed,
+} from './news-feed-parser.ts'
 
 export const NewsArticleSchema = z.object({
   id: z.string(),
@@ -11,125 +21,60 @@ export const NewsArticleSchema = z.object({
   source: z.object({
     name: z.string(),
     domain: z.string(),
+    type: z.enum(['api', 'rss', 'manual']).default('rss'),
   }),
+  tier: z.enum(SOURCE_TIERS),
   imageUrl: z.string().url().optional(),
   topics: z.array(z.string()).default([]),
 })
 
 export type NewsArticle = z.infer<typeof NewsArticleSchema>
 
-export interface NewsSourceConfig {
-  id: string
-  name: string
-  domain: string
-  type: 'api' | 'rss'
-  apiKey?: string
-  rssUrl?: string
-  apiEndpoint?: string
-  headers?: Record<string, string>
-  transform?: (data: unknown) => NewsArticle[]
-}
+export type { NewsSourceConfig } from '../config/sources.ts'
 
-export const DEFAULT_SOURCES: NewsSourceConfig[] = [
-  {
-    id: 'financial-times',
-    name: 'Financial Times',
-    domain: 'ft.com',
-    type: 'rss',
-    rssUrl: 'https://www.ft.com/rss/home/uk',
-  },
-  {
-    id: 'reuters-world',
-    name: 'Reuters World News',
-    domain: 'reuters.com',
-    type: 'rss',
-    rssUrl: 'https://feeds.reuters.com/reuters/worldNews',
-  },
-  {
-    id: 'reuters-business',
-    name: 'Reuters Business',
-    domain: 'reuters.com',
-    type: 'rss',
-    rssUrl: 'https://feeds.reuters.com/reuters/businessNews',
-  },
-  {
-    id: 'reuters-technology',
-    name: 'Reuters Technology',
-    domain: 'reuters.com',
-    type: 'rss',
-    rssUrl: 'https://feeds.reuters.com/reuters/technologyNews',
-  },
-  {
-    id: 'guardian-world',
-    name: 'The Guardian World',
-    domain: 'theguardian.com',
-    type: 'rss',
-    rssUrl: 'https://www.theguardian.com/world/rss',
-  },
-  {
-    id: 'guardian-business',
-    name: 'The Guardian Business',
-    domain: 'theguardian.com',
-    type: 'rss',
-    rssUrl: 'https://www.theguardian.com/business/rss',
-  },
-  {
-    id: 'guardian-technology',
-    name: 'The Guardian Technology',
-    domain: 'theguardian.com',
-    type: 'rss',
-    rssUrl: 'https://www.theguardian.com/technology/rss',
-  },
-  {
-    id: 'economist',
-    name: 'The Economist',
-    domain: 'economist.com',
-    type: 'rss',
-    rssUrl: 'https://www.economist.com/finance-and-economics/rss.xml',
-  },
-  {
-    id: 'bloomberg',
-    name: 'Bloomberg',
-    domain: 'bloomberg.com',
-    type: 'rss',
-    rssUrl: 'https://feeds.bloomberg.com/markets/news.rss',
-  },
-  {
-    id: 'wsj',
-    name: 'Wall Street Journal',
-    domain: 'wsj.com',
-    type: 'rss',
-    rssUrl: 'https://feeds.wsj.com/wsj/xml/rss/3_7014.xml',
-  },
-  {
-    id: 'nature',
-    name: 'Nature',
-    domain: 'nature.com',
-    type: 'rss',
-    rssUrl: 'https://www.nature.com/nature.rss',
-  },
-  {
-    id: 'mit-tech-review',
-    name: 'MIT Technology Review',
-    domain: 'technologyreview.com',
-    type: 'rss',
-    rssUrl: 'https://www.technologyreview.com/topnews.rss',
-  },
-  {
-    id: 'arstechnica',
-    name: 'Ars Technica',
-    domain: 'arstechnica.com',
-    type: 'rss',
-    rssUrl: 'https://feeds.arstechnica.com/arstechnica/index',
-  },
-]
+const BioRxivEnvelopeSchema = z.object({ collection: z.array(z.unknown()) })
+
+const BioRxivEntrySchema = z.object({
+  doi: z.string().trim().min(1),
+  title: z.string().trim().min(1),
+  date: z.string().trim().min(1),
+  abstract: z.string().nullish(),
+  authors: z.string().nullish(),
+  category: z.string().nullish(),
+})
+
+const AllNewsSourceSchema = z.object({
+  name: z.string().trim().min(1).nullish(),
+  url: z.string().trim().nullish(),
+})
+
+const AllNewsArticleSchema = z.object({
+  title: z.string().trim().min(1),
+  url: z.string().url(),
+  description: z.string().nullish(),
+  content: z.string().nullish(),
+  image: z.string().nullish(),
+  publishedAt: z.string().trim().min(1),
+  authors: z.array(z.string()).nullish(),
+  category: z.string().nullish(),
+  source: AllNewsSourceSchema.nullish(),
+})
+
+const AllNewsResponseSchema = z.object({
+  articles: z.array(z.unknown()).default([]),
+})
+
+export const DEFAULT_SOURCES: NewsSourceConfig[] = [...NEWS_SOURCES]
+
+const SOURCE_REQUEST_TIMEOUT_MS = 10_000
 
 async function fetchRSSFeed(url: string): Promise<string> {
   const response = await fetch(url, {
     headers: {
       'User-Agent': 'SIGNAL Intelligence Platform/1.0',
-      'Accept': 'application/rss+xml, application/xml, text/xml',
+      'Accept': 'application/rss+xml, application/atom+xml, application/xml, text/xml',
     },
+    signal: AbortSignal.timeout(SOURCE_REQUEST_TIMEOUT_MS),
     next: { revalidate: 3600 },
   })
 
@@ -140,84 +85,179 @@ async function fetchRSSFeed(url: string): Promise<string> {
   return response.text()
 }
 
-function parseRSSFeed(xml: string): NewsArticle[] {
-  const articles: NewsArticle[] = []
+export function buildBioRxivUrl(
+  endpoint: string,
+  now: Date = new Date(),
+  lookbackDays = 3,
+): string {
+  const end = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate()))
+  const start = new Date(end)
+  start.setUTCDate(start.getUTCDate() - Math.max(lookbackDays, 1) + 1)
+  const formatDate = (date: Date) => date.toISOString().slice(0, 10)
+  return `${endpoint}/${formatDate(start)}/${formatDate(end)}/0/json`
+}
 
-  try {
-    const itemRegex = /<item>([\s\S]*?)<\/item>/g
-    let match
-
-    while ((match = itemRegex.exec(xml)) !== null) {
-      const itemXml = match[1]
-
-      const getTag = (tag: string) => {
-        const regex = new RegExp(`<${tag}[^>]*>([\\s\\S]*?)</${tag}>`, 'i')
-        const result = regex.exec(itemXml)
-        return result ? result[1].replace(/<!\[CDATA\[([\s\S]*?)\]\]>/g, '$1').trim() : null
-      }
-
-      const title = getTag('title')
-      const link = getTag('link')
-      const description = getTag('description')
-      const pubDate = getTag('pubDate')
-      const author = getTag('author') || getTag('dc:creator')
-      const guid = getTag('guid')
-
-      if (title && link) {
-        articles.push({
-          id: guid || link,
-          title: title.replace(/&[a-z]+;/g, '').trim(),
-          url: link,
-          content: description?.replace(/<[^>]+>/g, '').trim(),
-          summary: description?.replace(/<[^>]+>/g, '').trim(),
-          author: author?.replace(/&[a-z]+;/g, '').trim(),
-          publishedAt: pubDate ? new Date(pubDate).toISOString() : new Date().toISOString(),
-          source: { name: '', domain: '' },
-          topics: [],
-        })
-      }
-    }
-  } catch (error) {
-    console.error('Error parsing RSS feed:', error)
+export function parseBioRxivResponse(
+  payload: unknown,
+  source: NewsSourceConfig,
+): NewsArticle[] {
+  const envelope = BioRxivEnvelopeSchema.safeParse(payload)
+  if (!envelope.success) {
+    throw new Error('bioRxiv response did not contain a collection')
   }
 
-  return articles
+  return envelope.data.collection.flatMap((value) => {
+    const result = BioRxivEntrySchema.safeParse(value)
+    if (!result.success) return []
+
+    const entry = result.data
+    const publishedAt = new Date(entry.date)
+    if (!Number.isFinite(publishedAt.getTime())) return []
+
+    const doi = entry.doi.replace(/^https?:\/\/(?:dx\.)?doi\.org\//i, '')
+    const summary = cleanFeedText(entry.abstract ?? null)
+    const article = NewsArticleSchema.safeParse({
+      id: doi,
+      title: cleanFeedText(entry.title) ?? entry.title,
+      url: `https://doi.org/${doi}`,
+      content: summary,
+      summary,
+      author: cleanFeedText(entry.authors ?? null),
+      publishedAt: publishedAt.toISOString(),
+      source: { name: source.name, domain: source.domain, type: 'api' },
+      tier: source.tier,
+      topics: entry.category ? [entry.category] : [],
+    })
+    return article.success ? [article.data] : []
+  })
+}
+
+async function fetchBioRxivFeed(config: NewsSourceConfig): Promise<NewsArticle[]> {
+  if (!config.apiEndpoint) return []
+
+  const response = await fetch(buildBioRxivUrl(config.apiEndpoint), {
+    headers: {
+      'User-Agent': 'SIGNAL Intelligence Platform/1.0',
+      'Accept': 'application/json',
+    },
+    signal: AbortSignal.timeout(SOURCE_REQUEST_TIMEOUT_MS),
+    next: { revalidate: 1800 },
+  })
+
+  if (!response.ok) {
+    throw new Error(`bioRxiv API error: ${response.status}`)
+  }
+
+  return parseBioRxivResponse(await response.json(), config)
+}
+
+function domainFromUrl(url: string | null | undefined): string | null {
+  if (!url) return null
+  try {
+    return new URL(url).hostname.replace(/^www\./, '')
+  } catch {
+    return null
+  }
+}
+
+export function parseAllNewsResponse(
+  payload: unknown,
+  config: NewsSourceConfig,
+): NewsArticle[] {
+  const envelope = AllNewsResponseSchema.safeParse(payload)
+  if (!envelope.success) {
+    throw new Error('AllNews response did not contain articles')
+  }
+
+  return envelope.data.articles.flatMap((value) => {
+    const result = AllNewsArticleSchema.safeParse(value)
+    if (!result.success) return []
+
+    const entry = result.data
+    const publishedAt = new Date(entry.publishedAt)
+    if (!Number.isFinite(publishedAt.getTime())) return []
+
+    const sourceDomain =
+      domainFromUrl(entry.source?.url) ?? domainFromUrl(entry.url) ?? config.domain
+    const knownSource = NEWS_SOURCES.find((s) => s.domain === sourceDomain)
+    const sourceName = cleanFeedText(entry.source?.name ?? null) ?? knownSource?.name ?? config.name
+    const sourceType: NewsArticle['source']['type'] =
+      knownSource?.type === 'rss' || knownSource?.type === 'biorxiv' ? knownSource.type === 'biorxiv' ? 'api' : 'rss' : 'api'
+    const tier = knownSource?.tier ?? config.tier
+    const summary = cleanFeedText(entry.description ?? null)
+    const content = cleanFeedText(entry.content ?? null) ?? summary ?? undefined
+    const imageUrl = entry.image && /^https?:\/\//.test(entry.image) ? entry.image : undefined
+
+    const article = NewsArticleSchema.safeParse({
+      id: entry.url,
+      title: cleanFeedText(entry.title) ?? entry.title,
+      url: entry.url,
+      content,
+      summary: summary ?? undefined,
+      author: entry.authors?.filter(Boolean).join(', ') || undefined,
+      publishedAt: publishedAt.toISOString(),
+      source: { name: sourceName, domain: sourceDomain, type: sourceType },
+      tier,
+      imageUrl,
+      topics: entry.category ? [entry.category] : [],
+    })
+    return article.success ? [article.data] : []
+  })
+}
+
+async function fetchAllNewsFeed(config: NewsSourceConfig): Promise<NewsArticle[]> {
+  const apiKey = process.env.ALLNEWS_API_KEY?.trim()
+  if (!apiKey) return []
+
+  const endpoint = (config.apiEndpoint ?? 'https://api.allnewsapi.com').replace(/\/$/, '')
+  const url = new URL(`${endpoint}/search`)
+  url.searchParams.set('apikey', apiKey)
+  url.searchParams.set('lang', 'en')
+  url.searchParams.set('max', '5')
+  url.searchParams.set('sortby', 'publishedAt')
+  url.searchParams.set('q', 'world OR technology OR science OR business OR geopolitics')
+
+  const response = await fetch(url, {
+    headers: {
+      'User-Agent': 'SIGNAL Intelligence Platform/1.0',
+      'Accept': 'application/json',
+    },
+    signal: AbortSignal.timeout(SOURCE_REQUEST_TIMEOUT_MS),
+    next: { revalidate: 1800 },
+  })
+
+  if (!response.ok) {
+    throw new Error(`AllNews API error: ${response.status}`)
+  }
+
+  return parseAllNewsResponse(await response.json(), config)
 }
 
 export async function fetchFromSource(config: NewsSourceConfig): Promise<NewsArticle[]> {
   if (config.type === 'rss' && config.rssUrl) {
     try {
       const xml = await fetchRSSFeed(config.rssUrl)
-      const articles = parseRSSFeed(xml)
-      return articles.map(a => ({
-        ...a,
-        source: { name: config.name, domain: config.domain },
-      }))
+      return parseFeed(xml, config).map((article) => NewsArticleSchema.parse(article))
     } catch (error) {
       console.error(`Error fetching from ${config.name}:`, error)
       return []
     }
   }
 
-  if (config.type === 'api' && config.apiEndpoint && config.apiKey) {
+  if (config.type === 'biorxiv') {
     try {
-      const response = await fetch(config.apiEndpoint, {
-        headers: {
-          'Authorization': `Bearer ${config.apiKey}`,
-          'User-Agent': 'SIGNAL Intelligence Platform/1.0',
-          ...config.headers,
-        },
-        next: { revalidate: 1800 },
-      })
-
-      if (!response.ok) {
-        throw new Error(`API error: ${response.status}`)
-      }
-
-      const data = await response.json()
-      return config.transform ? config.transform(data) : []
+      return await fetchBioRxivFeed(config)
     } catch (error) {
-      console.error(`Error fetching from ${config.name} API:`, error)
+      console.error(`Error fetching from ${config.name}:`, error)
+      return []
+    }
+  }
+
+  if (config.type === 'allnews') {
+    try {
+      return await fetchAllNewsFeed(config)
+    } catch (error) {
+      console.error(`Error fetching from ${config.name}:`, error)
       return []
     }
   }
@@ -225,7 +265,7 @@ export async function fetchFromSource(config: NewsSourceConfig): Promise<NewsArt
   return []
 }
 
-export async function fetchAllSources(sources: NewsSourceConfig[] = DEFAULT_SOURCES): Promise<NewsArticle[]> {
+export async function fetchAllSources(sources: readonly NewsSourceConfig[] = DEFAULT_SOURCES): Promise<NewsArticle[]> {
   const results = await Promise.allSettled(
     sources.map(source => fetchFromSource(source))
   )
@@ -240,30 +280,9 @@ export async function fetchAllSources(sources: NewsSourceConfig[] = DEFAULT_SOUR
     }
   })
 
-  return deduplicateArticles(allArticles)
+  return deduplicateFeedArticles(allArticles)
 }
 
-function deduplicateArticles(articles: NewsArticle[]): NewsArticle[] {
-  const seen = new Set<string>()
-  const unique: NewsArticle[] = []
-
-  for (const article of articles) {
-    const normalizedTitle = article.title
-      .toLowerCase()
-      .replace(/[^a-z0-9\s]/g, '')
-      .replace(/\s+/g, ' ')
-      .trim()
-
-    const key = `${normalizedTitle.substring(0, 80)}`
-
-    if (!seen.has(key)) {
-      seen.add(key)
-      unique.push(article)
-    }
-  }
-
-  return unique
-}
 
 export function classifyTopics(title: string, content: string): string[] {
   const text = `${title} ${content}`.toLowerCase()
