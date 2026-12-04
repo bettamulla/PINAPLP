@@ -67,15 +67,6 @@ export async function generateDailyBriefing() {
   return { briefing, created: true, storyCount: selectedArticles.length }
 }
 
-async function getOwnerId(db: ReturnType<typeof getDb>) {
-  const user = await db.query.users.findFirst({
-    where: eq(users.clerkId, OWNER_USER_ID),
-    columns: { id: true },
-  })
-  if (!user) throw new Error('User not found')
-  return user.id
-}
-
 export async function createBriefing(data: {
   title: string
   description: string
