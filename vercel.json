@@ -2,13 +2,11 @@
   "crons": [
     {
       "path": "/api/cron/ingest",
-      "schedule": "0 6 * * *",
-      "description": "Daily 06:00 UTC ingest of all configured news sources"
+      "schedule": "0 6 * * *"
     },
     {
       "path": "/api/cron/analyze",
-      "schedule": "0 7 * * *",
-      "description": "Daily 07:00 UTC analyze unanalyzed articles (runs after ingest)"
+      "schedule": "0 7 * * *"
     }
   ]
 }
