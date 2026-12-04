@@ -1,5 +1,4 @@
 import { NextResponse } from 'next/server'
-import { getDailyBriefing } from '@/lib/queries/briefing'
 import { getDailyBriefingDb } from '@/lib/queries/briefing-db'
 
 export const dynamic = 'force-dynamic'
@@ -20,14 +19,8 @@ export async function GET(request: Request): Promise<Response> {
   }
 
   try {
-    const demoMode = process.env.DEMO_MODE === 'true'
-    const briefing = demoMode
-      ? await getDailyBriefing(date)
-      : await getDailyBriefingDb(date)
-    return NextResponse.json({
-      ...briefing,
-      demoMode,
-    })
+    const briefing = await getDailyBriefingDb(date)
+    return NextResponse.json(briefing)
   } catch (error) {
     console.error('briefing query failed:', error)
     return NextResponse.json({ error: 'briefing unavailable' }, { status: 500 })

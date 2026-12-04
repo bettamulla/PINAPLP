@@ -88,7 +88,7 @@ export default function BriefingPage({ searchParams }: BriefingPageProps) {
     fetch(`/api/briefings?date=${encodeURIComponent(date)}`, { cache: 'no-store' })
       .then(async (res) => {
         if (!res.ok) throw new Error('Failed to load briefing')
-        return res.json() as Promise<BriefingResult & { demoMode?: boolean }>
+        return res.json() as Promise<BriefingResult>
       })
       .then((result) => {
         if (!cancelled) setBriefing(result)
