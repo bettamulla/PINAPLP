@@ -1,8 +1,7 @@
 import type { NextFetchEvent, NextRequest } from 'next/server'
 
-// Skip auth in development unless real Clerk keys are configured. Placeholder
-// values in .env are not valid keys and crash Clerk's key parser at import time.
-const isDev = process.env.NODE_ENV === 'development'
+// Skip auth unless real Clerk keys are configured. Placeholder/missing values
+// crash Clerk's key parser at import time and break deployments (e.g. Vercel).
 const publishableKey = process.env.NEXT_PUBLIC_CLERK_PUBLISHABLE_KEY
 const secretKey = process.env.CLERK_SECRET_KEY
 const hasClerkKeys = Boolean(
@@ -16,11 +15,20 @@ export default async function middleware(
   request: NextRequest,
   event: NextFetchEvent,
 ) {
-  if (isDev && !hasClerkKeys) return undefined
+  if (!hasClerkKeys) return undefined
 
   const { authMiddleware } = await import('@clerk/nextjs/server')
   return authMiddleware({
-    publicRoutes: ['/', '/api/webhooks(.*)'],
+    publicRoutes: [
+      '/',
+      '/briefings(.*)',
+      '/saved(.*)',
+      '/saved-briefings(.*)',
+      '/api/webhooks(.*)',
+      '/api/briefings(.*)',
+      '/api/saved(.*)',
+      '/api/cron(.*)',
+    ],
     ignoredRoutes: ['/api/webhooks(.*)'],
   })(request, event)
 }
