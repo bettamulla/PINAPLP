@@ -28,4 +28,4 @@ export function getDb(): PostgresJsDatabase<typeof schema> {
 }
 
 export { schema }
-export type DB = Database
+export type DB = ReturnType<typeof getDb>
