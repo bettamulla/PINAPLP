@@ -10,7 +10,6 @@ import { useBookmarks } from '@/components/bookmarks-provider'
 
 interface SavedResponse {
   articles: ArticleView[]
-  demoMode: boolean
 }
 
 export default function SavedPage() {
@@ -40,14 +39,12 @@ function SavedPageContent() {
 
   const [articles, setArticles] = React.useState<ArticleView[]>([])
   const [loading, setLoading] = React.useState(true)
-  const [demoMode, setDemoMode] = React.useState(false)
 
   React.useEffect(() => {
     let cancelled = false
     if (savedIds.length === 0) {
       setArticles([])
       setLoading(false)
-      setDemoMode(false)
       return () => {
         cancelled = true
       }
@@ -69,13 +66,11 @@ function SavedPageContent() {
               (b.publishedAt ?? '').localeCompare(a.publishedAt ?? ''),
             ),
           )
-          setDemoMode(result.demoMode)
         }
       })
       .catch(() => {
         if (!cancelled) {
           setArticles([])
-          setDemoMode(false)
         }
       })
       .finally(() => {
@@ -138,11 +133,6 @@ function SavedPageContent() {
             <h1 className="font-serif text-3xl font-bold tracking-tight text-foreground">
               Saved
             </h1>
-            {demoMode && (
-              <span className="mt-2 inline-flex rounded border border-amber-500/40 bg-amber-950/30 px-2 py-0.5 font-mono text-[10px] font-semibold tracking-wider text-amber-300">
-                DEMO
-              </span>
-            )}
             <p className="mt-1 text-sm text-muted-foreground">
               {loading
                 ? 'Loading commonplace book…'

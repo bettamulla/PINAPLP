@@ -23,6 +23,6 @@
 ## Slice 5 — completed
 
 - Replaced briefing fixture rendering with a server-side Drizzle query for analyzed articles, split into the highest-scoring Deep Cut, ranked deep cuts, and mainstream stories.
-- Added live saved-article lookup for locally bookmarked URLs; fixture data is only served when `DEMO_MODE=true`, and the briefing and Saved pages visibly label demo responses.
+- Added live saved-article lookup for locally bookmarked URLs; briefing and saved APIs read from the organic DB.
 - Kept genre filters synchronized to repeatable URL parameters, displayed the Deep Cut reason and impact badges, and collapsed mainstream headlines into one expandable line.
 - `npm run verify`: passed (exit 0); typecheck, lint, 24 tests, and the production build all passed.
