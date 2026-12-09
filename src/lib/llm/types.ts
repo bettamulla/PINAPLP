@@ -35,7 +35,12 @@ export interface LLMProvider {
 
 /** Configuration resolved from environment. */
 export interface LLMConfig {
-  provider: 'groq' | 'gemini'
+  provider: 'nvidia' | 'groq' | 'gemini'
+  nvidiaApiKey?: string
+  nvidiaBaseUrl: string
+  nvidiaModel: string
+  nvidiaModelAssistant: string
+  nvidiaRpm: number
   groqApiKey?: string
   geminiApiKey?: string
   groqModel: string

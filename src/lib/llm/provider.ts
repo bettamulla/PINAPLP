@@ -8,6 +8,8 @@ export interface RetryOptions {
   now?: () => number
   sleep?: (milliseconds: number) => Promise<void>
   onAttempt?: () => Promise<void>
+  /** 0..1 random fraction used for jitter. Defaults to () => 0 for deterministic tests. */
+  random?: () => number
 }
 
 function defaultSleep(milliseconds: number): Promise<void> {
@@ -48,6 +50,7 @@ export async function fetchWithRetry(
   const requestTimeoutMs = Math.max(0, options.requestTimeoutMs ?? 0)
   const now = options.now ?? Date.now
   const sleep = options.sleep ?? defaultSleep
+  const random = options.random ?? (() => 0)
 
   for (let attempt = 0; attempt <= maxRetries; attempt += 1) {
     await options.onAttempt?.()
@@ -60,24 +63,51 @@ export async function fetchWithRetry(
     const shouldRetry = response.status === 429 || response.status >= 500
     if (!shouldRetry || attempt === maxRetries) return response
 
-    const delay = retryDelay(
+    const base = retryDelay(
       response.headers.get('retry-after'),
       attempt,
       baseDelayMs,
       maxDelayMs,
       now,
     )
-    await sleep(delay)
+    const jitter = base > 0 ? Math.floor(random() * Math.max(1, base * 0.25)) : 0
+    await sleep(Math.min(maxDelayMs, base + jitter))
   }
 
   throw new Error('LLM request retry loop completed without a response')
 }
 
-/** Resolve the configured free-tier provider and fail clearly for missing keys. */
+/** Resolve the configured provider and fail clearly for missing keys. */
 export async function createLLMProvider(
-  config: Pick<LLMConfig, 'provider' | 'groqApiKey' | 'geminiApiKey' | 'groqModel' | 'geminiModel'>,
+  config: Pick<
+    LLMConfig,
+    | 'provider'
+    | 'nvidiaApiKey'
+    | 'nvidiaBaseUrl'
+    | 'nvidiaModel'
+    | 'nvidiaModelAssistant'
+    | 'nvidiaRpm'
+    | 'groqApiKey'
+    | 'geminiApiKey'
+    | 'groqModel'
+    | 'geminiModel'
+  >,
 ): Promise<LLMProvider> {
   switch (config.provider) {
+    case 'nvidia': {
+      if (!config.nvidiaApiKey) {
+        throw new Error(
+          'LLM_PROVIDER is "nvidia" but NVIDIA_API_KEY is not set. Set NVIDIA_API_KEY or switch LLM_PROVIDER.',
+        )
+      }
+      const nvidiaModule = await import('./nvidia')
+      return new nvidiaModule.NvidiaProvider({
+        apiKey: config.nvidiaApiKey,
+        baseUrl: config.nvidiaBaseUrl,
+        model: config.nvidiaModel,
+        rpm: config.nvidiaRpm,
+      })
+    }
     case 'groq': {
       if (!config.groqApiKey) {
         throw new Error(

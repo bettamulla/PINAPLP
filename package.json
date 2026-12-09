@@ -9,6 +9,7 @@
     "lint": "next lint",
     "test:news": "node --experimental-strip-types --disable-warning=MODULE_TYPELESS_PACKAGE_JSON --test tests/news-ingestion.test.mjs",
     "test:briefing": "node --experimental-strip-types --disable-warning=MODULE_TYPELESS_PACKAGE_JSON --test src/lib/queries/briefing.test.mjs",
+    "nvidia:smoke": "node --experimental-strip-types --disable-warning=MODULE_TYPELESS_PACKAGE_JSON scripts/nvidia-smoke.ts",
     "verify": "tsc --noEmit && npm run lint && vitest run && node scripts/clean-build.mjs",
     "db:push": "drizzle-kit push",
     "db:studio": "drizzle-kit studio",
@@ -16,7 +17,6 @@
     "db:migrate": "drizzle-kit migrate"
   },
   "dependencies": {
-    "@anthropic-ai/sdk": "^0.27.0",
     "@clerk/nextjs": "^5.3.0",
     "@radix-ui/react-accordion": "^1.2.0",
     "@radix-ui/react-alert-dialog": "^1.1.1",
@@ -64,8 +64,7 @@
     "tailwind-merge": "^2.5.2",
     "tailwindcss-animate": "^1.0.7",
     "vaul": "^0.9.3",
-    "zod": "^3.23.8",
-    "zod-to-json-schema": "^3.25.2"
+    "zod": "^3.23.8"
   },
   "devDependencies": {
     "@types/node": "^20.16.5",

@@ -5,6 +5,10 @@
 - [x] Slice 3 — Prefilter and analysis: model-free prefilter, structured scoring fields and prompts, user profile, pure `pickDeepCut()` with tests.
 - [x] Slice 4 — Scheduling: choose Inngest or Vercel Cron, secure/idempotent/time-bounded ingest-then-analyze pipeline, manual trigger.
 - [x] Slice 5 — Briefing page: live queries, Deep Cut and mainstream layers, URL-synced genre filters, impact badges, bookmark toggle, responsive dark UI.
+- [ ] Slice 11 — NVIDIA as the AI: NVIDIA NIM default provider, routing, batching, tests, env/docs.
+- [ ] Slice 12 — UI audit: per-route audit doc and before-screenshot status.
+- [ ] Slice 13 — UI rebuild: mobile-first foundation, nav, shared components, briefings/assistant, a11y.
+- [ ] Slice 14 — UI verify: after audit/verify, README env table and manual triggers.
 
 ## Slice 3 — completed
 

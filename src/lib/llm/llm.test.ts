@@ -4,6 +4,7 @@ import { assertCallCapacity } from './budget'
 import { analyzeJsonWithDependencies, resolveConfigFromEnv } from './index'
 import { GeminiProvider } from './gemini'
 import { GroqProvider } from './groq'
+import { NvidiaProvider, stripReasoningWrappers } from './nvidia'
 import { DeterministicMockLLMProvider } from './mock'
 import { createLLMProvider, fetchWithRetry } from './provider'
 
@@ -39,7 +40,7 @@ describe('LLM provider configuration and adapters', () => {
     expect(config.dailyCallBudget).toBe(12)
     expect(provider.name).toBe('gemini')
     expect(() => resolveConfigFromEnv({ LLM_PROVIDER: 'unknown' })).toThrow(
-      'LLM_PROVIDER must be either "groq" or "gemini"',
+      'LLM_PROVIDER must be "nvidia", "groq", or "gemini"',
     )
     expect(() => resolveConfigFromEnv({ LLM_DAILY_CALL_BUDGET: '-1' })).toThrow(
       'LLM_DAILY_CALL_BUDGET must be a positive whole number',
@@ -156,5 +157,141 @@ describe('LLM budget and content-hash cache', () => {
     expect(providerLoads).toBe(1)
     expect(reservedRequests).toBe(1)
     expect(recordedTokens).toBe(0)
+  })
+})
+
+describe('NVIDIA provider', () => {
+  it('sends a JSON completion and parses validated output', async () => {
+    const fetchMock = vi.fn<typeof fetch>().mockResolvedValueOnce(jsonResponse({
+      choices: [{ message: { content: '{"score":7}' } }],
+      usage: { total_tokens: 11 },
+    }))
+    vi.stubGlobal('fetch', fetchMock)
+    let reserved = 0
+
+    const result = await new NvidiaProvider({
+      apiKey: 'nv-test',
+      baseUrl: 'https://integrate.api.nvidia.com/v1',
+      model: 'meta/llama-3.1-8b-instruct',
+      rpm: 1000,
+      requestTimeoutMs: 1000,
+    }).completeJson('Score this fixture', resultSchema, { onRequest: async () => { reserved += 1 } })
+
+    expect(result).toEqual({ data: { score: 7 }, tokens: 11 })
+    expect(reserved).toBe(1)
+    const init = fetchMock.mock.calls[0][1]
+    expect(fetchMock.mock.calls[0][0]).toBe('https://integrate.api.nvidia.com/v1/chat/completions')
+    expect(init?.headers).toMatchObject({ Authorization: 'Bearer nv-test' })
+    const body: unknown = JSON.parse(String(init?.body))
+    expect(body).toMatchObject({
+      model: 'meta/llama-3.1-8b-instruct',
+      response_format: { type: 'json_object' },
+    })
+  })
+
+  it('retries after 429 with Retry-After and then succeeds', async () => {
+    const fetchMock = vi.fn<typeof fetch>()
+      .mockResolvedValueOnce(new Response('rate limited', { status: 429, headers: { 'Retry-After': '2' } }))
+      .mockResolvedValueOnce(jsonResponse({
+        choices: [{ message: { content: '{"score":5}' } }],
+        usage: { total_tokens: 3 },
+      }))
+    vi.stubGlobal('fetch', fetchMock)
+    const delays: number[] = []
+    let reserved = 0
+
+    const result = await new NvidiaProvider({
+      apiKey: 'nv-test',
+      model: 'meta/llama-3.1-8b-instruct',
+      rpm: 1000,
+      sleep: async (ms) => { delays.push(ms) },
+      random: () => 0,
+      requestTimeoutMs: 1000,
+    }).completeJson('Score this fixture', resultSchema, { onRequest: async () => { reserved += 1 } })
+
+    expect(result.data).toEqual({ score: 5 })
+    expect(delays).toEqual([2000])
+    expect(reserved).toBe(2)
+  })
+
+  it('retries once with stricter instruction when JSON is malformed', async () => {
+    const fetchMock = vi.fn<typeof fetch>()
+      .mockResolvedValueOnce(jsonResponse({
+        choices: [{ message: { content: '<think>hmm</think>\n```json\n{"score":"bad"}\n```' } }],
+        usage: { total_tokens: 4 },
+      }))
+      .mockResolvedValueOnce(jsonResponse({
+        choices: [{ message: { content: '{"score":9}' } }],
+        usage: { total_tokens: 6 },
+      }))
+    vi.stubGlobal('fetch', fetchMock)
+
+    const result = await new NvidiaProvider({
+      apiKey: 'nv-test',
+      model: 'meta/llama-3.1-8b-instruct',
+      rpm: 1000,
+      requestTimeoutMs: 1000,
+    }).completeJson('Score this fixture', resultSchema)
+
+    expect(result).toEqual({ data: { score: 9 }, tokens: 10 })
+    expect(fetchMock).toHaveBeenCalledTimes(2)
+    const repairBody = JSON.parse(String(fetchMock.mock.calls[1][1]?.body)) as { messages: Array<{ content: string }> }
+    expect(repairBody.messages[1].content).toContain('No markdown fences, no prose, no thinking tags')
+  })
+
+  it('strips think tags and code fences before parsing', () => {
+    expect(stripReasoningWrappers('<think>reasoning</think>\n{"a":1}')).toBe('{"a":1}')
+    expect(stripReasoningWrappers('```json\n{"a":1}\n```')).toBe('{"a":1}')
+  })
+
+  it('throws a clear error when the key is missing', async () => {
+    await expect(createLLMProvider({
+      provider: 'nvidia',
+      nvidiaApiKey: undefined,
+      nvidiaBaseUrl: 'https://integrate.api.nvidia.com/v1',
+      nvidiaModel: 'meta/llama-3.1-8b-instruct',
+      nvidiaModelAssistant: 'meta/llama-3.1-8b-instruct',
+      nvidiaRpm: 30,
+      groqModel: 'x',
+      geminiModel: 'y',
+    })).rejects.toThrow('NVIDIA_API_KEY is not set')
+  })
+
+  it('surfaces timeout errors', async () => {
+    const fetchMock = vi.fn<typeof fetch>().mockRejectedValueOnce(new DOMException('The operation timed out.', 'TimeoutError'))
+    vi.stubGlobal('fetch', fetchMock)
+
+    await expect(new NvidiaProvider({
+      apiKey: 'nv-test',
+      model: 'meta/llama-3.1-8b-instruct',
+      rpm: 1000,
+      requestTimeoutMs: 5,
+    }).complete('hello')).rejects.toThrow()
+  })
+
+  it('paces requests under RPM using injected clock', async () => {
+    const fetchMock = vi.fn<typeof fetch>().mockImplementation(async () =>
+      jsonResponse({ choices: [{ message: { content: 'ok' } }], usage: { total_tokens: 1 } }),
+    )
+    vi.stubGlobal('fetch', fetchMock)
+    let now = 0
+    const sleeps: number[] = []
+    const provider = new NvidiaProvider({
+      apiKey: 'nv-test',
+      model: 'meta/llama-3.1-8b-instruct',
+      rpm: 2,
+      now: () => now,
+      sleep: async (ms) => { sleeps.push(ms); now += ms },
+      random: () => 0,
+      requestTimeoutMs: 1000,
+    })
+
+    await provider.complete('one')
+    await provider.complete('two')
+    await provider.complete('three')
+
+    expect(fetchMock).toHaveBeenCalledTimes(3)
+    expect(sleeps.length).toBeGreaterThan(0)
+    expect(sleeps[0]).toBeGreaterThanOrEqual(1000)
   })
 })

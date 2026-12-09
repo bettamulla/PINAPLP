@@ -1,10 +1,5 @@
-import Anthropic from '@anthropic-ai/sdk'
 import { z } from 'zod'
-import { zodToJsonSchema } from 'zod-to-json-schema'
-
-const anthropic = new Anthropic({
-  apiKey: process.env.ANTHROPIC_API_KEY,
-})
+import { analyzeJson, completeText } from '@/lib/llm'
 
 // Schemas for structured outputs
 export const ArticleAnalysisSchema = z.object({
@@ -62,135 +57,94 @@ export type StorylineUpdate = z.infer<typeof StorylineUpdateSchema>
 export type FlashcardGeneration = z.infer<typeof FlashcardGenerationSchema>
 export type PerspectiveAnalysis = z.infer<typeof PerspectiveAnalysisSchema>
 
-async function callClaude<T>(
-  systemPrompt: string,
-  userPrompt: string,
-  schema: z.ZodSchema<T>,
-  options: { model?: string; maxTokens?: number; temperature?: number } = {}
-): Promise<T> {
-  const { model = 'claude-3-5-sonnet-20241022', maxTokens = 4000, temperature = 0.3 } = options
-
-  const jsonSchema = zodToJsonSchema(schema)
-
-  // Ensure the schema has the required 'type: object' for Anthropic's InputSchema
-  const inputSchema = {
-    ...jsonSchema,
-    type: 'object',
-  } as { type: 'object'; properties?: Record<string, unknown>; required?: string[]; [k: string]: unknown }
-
-  const response = await anthropic.messages.create({
-    model,
-    max_tokens: maxTokens,
-    temperature,
-    system: systemPrompt,
-    messages: [{ role: 'user', content: userPrompt }],
-    tools: [
-      {
-        name: 'structured_output',
-        description: 'Return structured output matching the schema',
-        input_schema: inputSchema,
-      },
-    ],
-    tool_choice: { type: 'tool', name: 'structured_output' },
-  })
-
-  const toolUse = response.content.find((c) => c.type === 'tool_use')
-  if (!toolUse || toolUse.name !== 'structured_output') {
-    throw new Error('Expected tool use response')
-  }
-
-  const parsed = schema.safeParse(toolUse.input)
-  if (!parsed.success) {
-    console.error('Schema validation failed:', parsed.error)
-    throw new Error('AI response did not match expected schema')
-  }
-
-  return parsed.data
-}
-
 export async function analyzeArticle(
   title: string,
   content: string,
-  source: string
+  source: string,
 ): Promise<ArticleAnalysis> {
-  const systemPrompt = `You are a senior intelligence analyst. Analyze the following news article and provide structured analysis for a personal intelligence platform. Focus on factual accuracy, strategic implications, and forward-looking assessment. Distinguish clearly between verified facts, analysis, and speculation.`
+  const prompt = `You are a senior intelligence analyst. Analyze the following news article and provide structured analysis for a personal intelligence platform. Focus on factual accuracy, strategic implications, and forward-looking assessment. Distinguish clearly between verified facts, analysis, and speculation.
 
-  const userPrompt = `Article Title: ${title}
+Article Title: ${title}
 Source: ${source}
 Content: ${content}
 
-Provide analysis in the required format.`
+Return JSON with: whatHappened (string), whyItMatters (string), whatHappensNext (string), confidence (string), keyEntities (string[]), topics (string[]), importanceScore (number 0-10).`
 
-  return callClaude(systemPrompt, userPrompt, ArticleAnalysisSchema, { temperature: 0.2 })
+  const result = await analyzeJson(prompt, ArticleAnalysisSchema)
+  return result.data
 }
 
 export async function analyzePrediction(
   statement: string,
   reasoning: string,
   opposingArgument: string,
-  contextArticles: string[]
+  contextArticles: string[],
 ): Promise<PredictionAnalysis> {
-  const systemPrompt = `You are a superforecasting expert. Analyze the prediction and provide structured assessment to help the user calibrate their confidence. Be rigorous, identify hidden assumptions, and suggest concrete resolution criteria.`
+  const prompt = `You are a superforecasting expert. Analyze the prediction and provide structured assessment to help the user calibrate their confidence. Be rigorous, identify hidden assumptions, and suggest concrete resolution criteria.
 
-  const userPrompt = `Prediction: ${statement}
+Prediction: ${statement}
 User's Reasoning: ${reasoning}
 User's Opposing Argument: ${opposingArgument}
 Context Articles: ${contextArticles.join('\n\n')}
 
-Provide analysis in the required format.`
+Return JSON with: supportingArguments (string[]), opposingArguments (string[]), keyAssumptions (string[]), risks (string[]), suggestedConfidence (number 0-100), resolutionCriteria (string).`
 
-  return callClaude(systemPrompt, userPrompt, PredictionAnalysisSchema, { temperature: 0.3 })
+  const result = await analyzeJson(prompt, PredictionAnalysisSchema)
+  return result.data
 }
 
 export async function updateStoryline(
   newArticleTitle: string,
   newArticleContent: string,
-  existingStorylines: { id: string; title: string; description: string; currentStatus: string }[]
+  existingStorylines: { id: string; title: string; description: string; currentStatus: string }[],
 ): Promise<StorylineUpdate> {
-  const systemPrompt = `You are an intelligence analyst managing storyline clusters. Determine if a new article belongs to an existing storyline or warrants a new one. Be conservative - only match when there's clear topical continuity, not just keyword overlap.`
+  const prompt = `You are an intelligence analyst managing storyline clusters. Determine if a new article belongs to an existing storyline or warrants a new one. Be conservative - only match when there's clear topical continuity, not just keyword overlap.
 
-  const userPrompt = `New Article: ${newArticleTitle}
+New Article: ${newArticleTitle}
 Content: ${newArticleContent}
 
 Existing Storylines:
-${existingStorylines.map(s => `- ${s.id}: ${s.title} - ${s.description} (Status: ${s.currentStatus})`).join('\n')}
+${existingStorylines.map((s) => `- ${s.id}: ${s.title} - ${s.description} (Status: ${s.currentStatus})`).join('\n')}
 
-Provide analysis in the required format.`
+Return JSON with: shouldCreateNewStoryline (boolean), suggestedTitle (string optional), suggestedDescription (string optional), matchingStorylineId (string optional), confidence (number 0-1).`
 
-  return callClaude(systemPrompt, userPrompt, StorylineUpdateSchema, { temperature: 0.2 })
+  const result = await analyzeJson(prompt, StorylineUpdateSchema)
+  return result.data
 }
 
 export async function generateFlashcards(
   articleTitle: string,
   articleContent: string,
-  analysis: ArticleAnalysis
+  analysis: ArticleAnalysis,
 ): Promise<FlashcardGeneration> {
-  const systemPrompt = `You are an expert in spaced repetition learning design. Create high-quality flashcards that test meaningful understanding, not rote memorization. Focus on concepts, relationships, implications, and analytical frameworks. Each card should be answerable in one sentence.`
+  const prompt = `You are an expert in spaced repetition learning design. Create high-quality flashcards that test meaningful understanding, not rote memorization. Focus on concepts, relationships, implications, and analytical frameworks. Each card should be answerable in one sentence.
 
-  const userPrompt = `Article: ${articleTitle}
+Article: ${articleTitle}
 Content: ${articleContent}
 Analysis: ${JSON.stringify(analysis)}
 
-Generate 3-5 flashcards testing important facts, relationships, implications, and terminology.`
+Return JSON with: cards (array of {question, answer, category, tags:string[]}), 3-5 cards.`
 
-  return callClaude(systemPrompt, userPrompt, FlashcardGenerationSchema, { temperature: 0.4 })
+  const result = await analyzeJson(prompt, FlashcardGenerationSchema)
+  return result.data
 }
 
 export async function comparePerspectives(
   articleA: { title: string; content: string; source: string },
-  articleB: { title: string; content: string; source: string }
+  articleB: { title: string; content: string; source: string },
 ): Promise<PerspectiveAnalysis> {
-  const systemPrompt = `You are a media analysis expert. Compare two articles covering the same event. Identify genuine factual disagreements vs editorial emphasis differences. Never label outlets as biased - only describe observable differences in framing, selection, and interpretation.`
+  const prompt = `You are a media analysis expert. Compare two articles covering the same event. Identify genuine factual disagreements vs editorial emphasis differences. Never label outlets as biased - only describe observable differences in framing, selection, and interpretation.
 
-  const userPrompt = `Article A (${articleA.source}): ${articleA.title}
+Article A (${articleA.source}): ${articleA.title}
 ${articleA.content}
 
 Article B (${articleB.source}): ${articleB.title}
 ${articleB.content}
 
-Provide comparative analysis in the required format.`
+Return JSON with: headlineDifference, framingDifference, factsEmphasizedA, factsEmphasizedB, factsOmittedA, factsOmittedB, interpretationDifference (strings), agreementAreas, disagreementAreas (string[]), biasAssessment (string).`
 
-  return callClaude(systemPrompt, userPrompt, PerspectiveAnalysisSchema, { temperature: 0.3 })
+  const result = await analyzeJson(prompt, PerspectiveAnalysisSchema)
+  return result.data
 }
 
 export async function chatWithAssistant(
@@ -203,15 +157,15 @@ export async function chatWithAssistant(
     flashcards: string[]
     conversations: { role: string; content: string }[]
   },
-  ragItems: { title: string; content: string; similarity: number; source: 'semantic' | 'saved' }[] = []
+  ragItems: { title: string; content: string; similarity: number; source: 'semantic' | 'saved' }[] = [],
 ): Promise<{ response: string; citations: string[] }> {
-  const systemPrompt = `You are SIGNAL's AI assistant. You have access to the user's personal intelligence ecosystem. Answer questions by synthesizing across their accumulated knowledge and relevant information retrieved through semantic search. Cite sources precisely. Distinguish historical information from current developments. Challenge assumptions when appropriate.`
-
   const semanticContext = ragItems.length > 0
-    ? `\nSemantically Relevant Articles:\n${ragItems.map(item => `Title: ${item.title}\nContent: ${item.content}\nSimilarity: ${item.similarity.toFixed(2)}\n`).join('---\n')}`
+    ? `\nSemantically Relevant Articles:\n${ragItems.map((item) => `Title: ${item.title}\nContent: ${item.content}\nSimilarity: ${item.similarity.toFixed(2)}\n`).join('---\n')}`
     : ''
 
-  const userPrompt = `User Question: ${userMessage}
+  const prompt = `You are SIGNAL's AI assistant. You have access to the user's personal intelligence ecosystem. Answer questions by synthesizing across their accumulated knowledge and relevant information retrieved through semantic search. Cite sources precisely. Distinguish historical information from current developments. Challenge assumptions when appropriate.
+
+User Question: ${userMessage}
 
 Context:
 Saved Articles: ${context.savedArticles.join('; ')}
@@ -219,19 +173,11 @@ Recent Briefings: ${context.briefings.join('; ')}
 Active Storylines: ${context.storylines.join('; ')}
 Predictions: ${context.predictions.join('; ')}
 Flashcards: ${context.flashcards.join('; ')}
-Conversation History: ${context.conversations.slice(-5).map(c => `${c.role}: ${c.content}`).join('\n')}
+Conversation History: ${context.conversations.slice(-5).map((c) => `${c.role}: ${c.content}`).join('\n')}
 ${semanticContext}
 
 Provide a helpful, well-cited response that references both the user's personal context and semantically relevant articles.`
 
-  const response = await anthropic.messages.create({
-    model: 'claude-3-5-sonnet-20241022',
-    max_tokens: 4000,
-    temperature: 0.4,
-    system: systemPrompt,
-    messages: [{ role: 'user', content: userPrompt }],
-  })
-
-  const text = response.content.find(c => c.type === 'text')?.text || ''
-  return { response: text, citations: ragItems.map(item => item.title) }
+  const result = await completeText(prompt, { useAssistantModel: true })
+  return { response: result.text, citations: ragItems.map((item) => item.title) }
 }
