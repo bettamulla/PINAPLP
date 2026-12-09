@@ -23,6 +23,7 @@ export async function GET(request: Request): Promise<Response> {
     return NextResponse.json(briefing)
   } catch (error) {
     console.error('briefing query failed:', error)
-    return NextResponse.json({ error: 'briefing unavailable' }, { status: 500 })
+    const detail = error instanceof Error ? error.message : String(error)
+    return NextResponse.json({ error: 'briefing unavailable', detail }, { status: 500 })
   }
 }

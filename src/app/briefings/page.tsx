@@ -72,6 +72,7 @@ export default function BriefingPage({ searchParams }: BriefingPageProps) {
   const [reloadKey, setReloadKey] = React.useState(0)
   const [focusedIndex, setFocusedIndex] = React.useState(0)
   const [refreshing, setRefreshing] = React.useState(false)
+  const [refreshMsg, setRefreshMsg] = React.useState<string | null>(null)
 
   React.useEffect(() => setDateInput(date), [date])
 
@@ -87,14 +88,15 @@ export default function BriefingPage({ searchParams }: BriefingPageProps) {
     setError(null)
     fetch(`/api/briefings?date=${encodeURIComponent(date)}`, { cache: 'no-store' })
       .then(async (res) => {
-        if (!res.ok) throw new Error('Failed to load briefing')
-        return res.json() as Promise<BriefingResult>
+        const body = (await res.json().catch(() => ({}))) as { detail?: string; error?: string }
+        if (!res.ok) throw new Error(body.detail || body.error || 'Failed to load briefing')
+        return body as unknown as BriefingResult
       })
       .then((result) => {
         if (!cancelled) setBriefing(result)
       })
-      .catch(() => {
-        if (!cancelled) setError('Could not load the briefing.')
+      .catch((e) => {
+        if (!cancelled) setError(e instanceof Error ? e.message : 'Could not load the briefing.')
       })
       .finally(() => {
         if (!cancelled) setLoading(false)
@@ -220,10 +222,22 @@ export default function BriefingPage({ searchParams }: BriefingPageProps) {
 
   const onRefreshFeed = async () => {
     setRefreshing(true)
+    setRefreshMsg(null)
     try {
-      await fetch('/api/cron/ingest', { method: 'POST' })
-      await fetch('/api/cron/analyze', { method: 'POST' })
+      const ingestRes = await fetch('/api/cron/ingest', { method: 'POST' })
+      const ingestBody = (await ingestRes.json().catch(() => ({}))) as { error?: string; detail?: string; ingested?: number; persisted?: number }
+      if (!ingestRes.ok) {
+        throw new Error(ingestBody.detail || ingestBody.error || `Ingest failed (${ingestRes.status})`)
+      }
+      const analyzeRes = await fetch('/api/cron/analyze', { method: 'POST' })
+      const analyzeBody = (await analyzeRes.json().catch(() => ({}))) as { error?: string; detail?: string; analyzed?: number }
+      if (!analyzeRes.ok) {
+        throw new Error(analyzeBody.detail || analyzeBody.error || `Analyze failed (${analyzeRes.status})`)
+      }
+      setRefreshMsg(`Ingested ${ingestBody.ingested ?? 0}, analyzed ${analyzeBody.analyzed ?? 0}.`)
       setReloadKey((k) => k + 1)
+    } catch (e) {
+      setRefreshMsg(e instanceof Error ? e.message : 'Refresh failed')
     } finally {
       setRefreshing(false)
     }
@@ -263,18 +277,21 @@ export default function BriefingPage({ searchParams }: BriefingPageProps) {
               {visible.suggested.size > 0 ? ` · ${visible.suggested.size} suggested based on your saves` : ''}
             </p>
           </div>
-          <div className="flex items-center gap-2">
-            <label className="flex items-center gap-2 text-xs text-muted-foreground">
-              Date
-              <input
-                type="date"
-                value={dateInput === 'all' ? '' : dateInput}
-                onChange={(event) => onDateChange(event.target.value)}
-                className="rounded-md border border-input bg-background px-2 py-1.5 text-xs text-foreground"
-              />
-            </label>
-            <button type="button" onClick={onRefreshFeed} disabled={refreshing} className="rounded-md border border-input px-3 py-1.5 text-xs text-foreground hover:bg-accent disabled:opacity-50">{refreshing ? 'Refreshing…' : 'Refresh feed'}</button>
-            <button type="button" onClick={onSaveBriefing} className="rounded-md border border-input px-3 py-1.5 text-xs text-foreground hover:bg-accent">Save briefing</button>
+          <div className="flex flex-col items-end gap-2">
+            <div className="flex items-center gap-2">
+              <label className="flex items-center gap-2 text-xs text-muted-foreground">
+                Date
+                <input
+                  type="date"
+                  value={dateInput === 'all' ? '' : dateInput}
+                  onChange={(event) => onDateChange(event.target.value)}
+                  className="rounded-md border border-input bg-background px-2 py-1.5 text-xs text-foreground"
+                />
+              </label>
+              <button type="button" onClick={onRefreshFeed} disabled={refreshing} className="rounded-md border border-input px-3 py-1.5 text-xs text-foreground hover:bg-accent disabled:opacity-50">{refreshing ? 'Refreshing…' : 'Refresh feed'}</button>
+              <button type="button" onClick={onSaveBriefing} className="rounded-md border border-input px-3 py-1.5 text-xs text-foreground hover:bg-accent">Save briefing</button>
+            </div>
+            {refreshMsg && <p className="max-w-sm text-right text-[11px] text-muted-foreground">{refreshMsg}</p>}
           </div>
         </div>
 
